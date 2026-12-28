@@ -56,6 +56,7 @@
 
 use std::io::Write;
 
+mod mogrt;
 mod project_lock;
 mod template;
 
@@ -694,6 +695,13 @@ fn run(cmd: &str, args: &Args, json_out: bool) -> Result<(), Failure> {
         return usage_err("--autosave is only supported by mcp");
     }
     template::validate(cmd, args)?;
+    if let Some(path) = args.opt("--template").filter(|p| mogrt::accepts(p)) {
+        return mogrt::with_package(path, || run_prepared(cmd, args, json_out));
+    }
+    run_prepared(cmd, args, json_out)
+}
+
+fn run_prepared(cmd: &str, args: &Args, json_out: bool) -> Result<(), Failure> {
     match cmd {
         "render" => render(args, json_out)?,
         "bench" => bench_cmd(args)?,
@@ -1316,11 +1324,15 @@ fn bench_cmd(args: &Args) -> Result<(), Failure> {
         return bench_roto(args);
     }
     let mut s = effectcraft_host::session();
-    match &args.project {
-        Some(p) => s.execute("file.open", json!({"path": p})),
-        None => s.execute("file.openDemoProject", json!({})),
+    if args.opt("--template").is_some() {
+        template::prepare(&mut s, args)?;
+    } else {
+        match &args.project {
+            Some(p) => s.execute("file.open", json!({"path": p})),
+            None => s.execute("file.openDemoProject", json!({})),
+        }
+        .map_err(|e| Failure::Error(e.to_string()))?;
     }
-    .map_err(|e| Failure::Error(e.to_string()))?;
     if let Some(c) = args.opt("--comp") {
         s.execute("comp.open", json!({"comp": c})).map_err(|e| Failure::Error(e.to_string()))?;
     }
@@ -1792,6 +1804,7 @@ fn bench_gpu(s: &Session, args: &Args) -> Result<(), Failure> {
     let comps: Vec<ItemId> = match args.opt("--comp") {
         _ if args.flag("--adv3d") => adv3d_bench_comp(&mut project).into_iter().collect(),
         Some(_) => s.active_comp_id().into_iter().collect(),
+        None if args.opt("--template").is_some() => s.active_comp_id().into_iter().collect(),
         None => {
             let mut v: Vec<ItemId> = s.project.comps().map(|(id, _)| *id).collect();
             v.extend(adjustment_bench_comp(&mut project));

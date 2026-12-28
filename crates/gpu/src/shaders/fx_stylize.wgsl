@@ -990,7 +990,7 @@ fn fxs_glow_map(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(out, p, vec4<f32>(c * k * a, ga));
 }
 
-// On Top with another Glow Operation: blend_pixel(mode, original, glow · intensity, 0).
+// Original behind with another Glow Operation: blend_pixel(mode, original, glow · intensity, 0).
 // aux = the blurred glow; u[0].x = blend mode id; u[0].y = based on alpha (intensity also
 // scales the glow's alpha); f[0].x = intensity
 @compute @workgroup_size(16, 16)

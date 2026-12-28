@@ -155,10 +155,10 @@ craft-window = { git = "https://github.com/storytold/craft-libs", rev = "a754ce6
 craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
 craft-control = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
 # `default_fonts` and `monochrome_emoji_fonts` are explicit: the app's `FontDefinitions::default()`
-# and its `✔`/`▣` chrome glyphs need both, and kittest's own dev-dependencies do not propagate.
+# and its `âœ”`/`â–£` chrome glyphs need both, and kittest's own dev-dependencies do not propagate.
 egui = { version = "0.37", default-features = false, features = ["default_fonts", "monochrome_emoji_fonts"] }
 eframe = { version = "0.37", default-features = false }
-# Resizable table columns (About ▸ Contributors / Models); no image loaders.
+# Resizable table columns (About â–¸ Contributors / Models); no image loaders.
 egui_extras = { version = "0.37", default-features = false }
 egui_kittest = "0.37"
 rfd = "0.17"
@@ -265,20 +265,102 @@ lto = "thin"
 codegen-units = 1
 
 [patch.crates-io]
-hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264", version = "=0.7.2" }
-hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264", version = "=0.3.0" }
-linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264", version = "=0.5.0" }
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui_glow = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui_extras = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "dab3e05b3ee4636814834c5d846e12ebcf133dc6" }
+hayro-syntax = { path = "../wave2-pinned/vendor/hayro-syntax" }
+hayro-jbig2 = { path = "../wave2-pinned/vendor/hayro-jbig2" }
+linesweeper = { path = "../wave2-pinned/vendor/linesweeper" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
 # Patch a crate only together with the dependency that needs it: an unused patch makes the Nix
 # build, which uses vendored sources, fail (`cargo xtask lock-patches`).
 winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
+
+# Keep transitive workspace consumers on the same local revision.
+[patch."https://github.com/storytold/craft-libs"]
+craft-aaf = { path = "../wave2-pinned/crates/aaf" }
+craft-appkit = { path = "../wave2-pinned/crates/appkit" }
+craft-atomic = { path = "../wave2-pinned/crates/atomic" }
+craft-audio = { path = "../wave2-pinned/crates/audio" }
+craft-behavior = { path = "../wave2-pinned/crates/behavior" }
+craft-cfb = { path = "../wave2-pinned/crates/cfb" }
+craft-cloud-ui = { path = "../wave2-pinned/crates/cloud-ui" }
+craft-cms = { path = "../wave2-pinned/crates/cms" }
+craft-codepage = { path = "../wave2-pinned/crates/codepage" }
+craft-color = { path = "../wave2-pinned/crates/color" }
+craft-color-transform = { path = "../wave2-pinned/crates/color-transform" }
+craft-dds = { path = "../wave2-pinned/crates/dds" }
+craft-doc = { path = "../wave2-pinned/crates/doc" }
+craft-docpath = { path = "../wave2-pinned/crates/docpath" }
+craft-dpx = { path = "../wave2-pinned/crates/dpx" }
+craft-ecproj-format = { path = "../wave2-pinned/crates/ecproj-format" }
+craft-exr = { path = "../wave2-pinned/crates/exr" }
+craft-font-catalog = { path = "../wave2-pinned/crates/font-catalog" }
+craft-fonts-build = { path = "../wave2-pinned/crates/fonts-build" }
+craft-frame = { path = "../wave2-pinned/crates/frame" }
+craft-geom = { path = "../wave2-pinned/crates/geom" }
+craft-hdr = { path = "../wave2-pinned/crates/hdr" }
+craft-host = { path = "../wave2-pinned/crates/host" }
+craft-i18n = { path = "../wave2-pinned/crates/i18n" }
+craft-image-codecs = { path = "../wave2-pinned/crates/image-codecs" }
+craft-jpeg = { path = "../wave2-pinned/crates/jpeg" }
+craft-keymap = { path = "../wave2-pinned/crates/keymap" }
+craft-media = { path = "../wave2-pinned/crates/media" }
+craft-media-source = { path = "../wave2-pinned/crates/media-source" }
+craft-metadata = { path = "../wave2-pinned/crates/metadata" }
+craft-pathops = { path = "../wave2-pinned/crates/pathops" }
+craft-pcraft-format = { path = "../wave2-pinned/crates/pcraft-format" }
+craft-pdf = { path = "../wave2-pinned/crates/pdf" }
+craft-platform = { path = "../wave2-pinned/crates/platform" }
+craft-prproj = { path = "../wave2-pinned/crates/prproj" }
+craft-psd = { path = "../wave2-pinned/crates/psd" }
+craft-quit = { path = "../wave2-pinned/crates/quit" }
+craft-raw = { path = "../wave2-pinned/crates/raw" }
+craft-settings = { path = "../wave2-pinned/crates/settings" }
+craft-sniff = { path = "../wave2-pinned/crates/sniff" }
+craft-svg = { path = "../wave2-pinned/crates/svg" }
+craft-texture = { path = "../wave2-pinned/crates/texture" }
+craft-tga = { path = "../wave2-pinned/crates/tga" }
+craft-theme = { path = "../wave2-pinned/crates/theme" }
+craft-tiff = { path = "../wave2-pinned/crates/tiff" }
+craft-time = { path = "../wave2-pinned/crates/time" }
+craft-timeline = { path = "../wave2-pinned/crates/timeline" }
+craft-tracked = { path = "../wave2-pinned/crates/tracked" }
+craft-ui = { path = "../wave2-pinned/crates/ui" }
+craft-ui-canvas = { path = "../wave2-pinned/crates/ui-canvas" }
+craft-ui-contract = { path = "../wave2-pinned/crates/ui-contract" }
+craft-ui-macros = { path = "../wave2-pinned/crates/ui-macros" }
+craft-ui-panels = { path = "../wave2-pinned/crates/ui-panels" }
+craft-ui-patterns = { path = "../wave2-pinned/crates/ui-patterns" }
+craft-ui-shell = { path = "../wave2-pinned/crates/ui-shell" }
+craft-ui-widgets = { path = "../wave2-pinned/crates/ui-widgets" }
+craft-update = { path = "../wave2-pinned/crates/update" }
+craft-vectorcraft-format = { path = "../wave2-pinned/crates/vectorcraft-format" }
+craft-video = { path = "../wave2-pinned/crates/video" }
+craft-win32 = { path = "../wave2-pinned/crates/win32" }
+craft-window = { path = "../wave2-pinned/crates/window" }
+craft-xml = { path = "../wave2-pinned/crates/xml" }
+craft-y4m = { path = "../wave2-pinned/crates/y4m" }
+craft-aep = { path = "../wave2-pinned/crates/aep" }
+craft-automation = { path = "../wave2-pinned/crates/automation" }
+craft-control = { path = "../wave2-pinned/crates/control" }
+craft-control-protocol = { path = "../wave2-pinned/crates/control-protocol" }
+craft-eps = { path = "../wave2-pinned/crates/eps" }
+craft-flags = { path = "../wave2-pinned/crates/flags" }
+craft-gif = { path = "../wave2-pinned/crates/gif" }
+craft-jsonrpc = { path = "../wave2-pinned/crates/jsonrpc" }
+craft-lottie = { path = "../wave2-pinned/crates/lottie" }
+craft-mesh = { path = "../wave2-pinned/crates/mesh" }
+craft-mime = { path = "../wave2-pinned/crates/mime" }
+craft-nightly = { path = "../wave2-pinned/crates/nightly" }
+craft-preview-policy = { path = "../wave2-pinned/crates/preview-policy" }
+craft-ps = { path = "../wave2-pinned/crates/ps" }
+craft-webp = { path = "../wave2-pinned/crates/webp" }
+craft-zip = { path = "../wave2-pinned/crates/zip" }

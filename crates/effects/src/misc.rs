@@ -294,7 +294,7 @@ fn glow(ctx: &EffectCtx, mut b: Buf) -> Buf {
         // Intensity scales the glow's colour; with the colour channels its coverage stays.
         let g = [g[0] * intensity, g[1] * intensity, g[2] * intensity, if alpha_based { g[3] * intensity } else { g[3] }];
         match mode {
-            // Behind: the glow shows only where the original is transparent.
+            // Original on top: the glow shows only where the original is transparent.
             1 => {
                 let k = 1.0 - o[3];
                 for c in 0..4 {
@@ -303,9 +303,9 @@ fn glow(ctx: &EffectCtx, mut b: Buf) -> Buf {
             }
             // None: the glow alone.
             2 => *o = [g[0], g[1], g[2], g[3]],
-            // On Top with another Glow Operation: that blend mode.
+            // Original behind with another Glow Operation: that blend mode.
             _ if glow_op != effectcraft_color::BlendMode::Add => *o = effectcraft_color::blend_pixel(glow_op, *o, g, 0.0),
-            // On Top: add (screen-like add on premultiplied colour; alpha grows by the glow's alpha).
+            // Original behind: add (screen-like add on premultiplied colour; alpha grows by the glow's alpha).
             _ => {
                 for c in 0..3 {
                     o[c] += g[c];
@@ -877,7 +877,7 @@ pub fn specs() -> Vec<EffectSpec> {
                 p("threshold", "Glow Threshold", num(60.0), slider(0.0, 100.0, 0.0, 100.0, 1)),
                 p("radius", "Glow Radius", num(10.0), slider(0.0, 1000.0, 0.0, 100.0, 1)),
                 p("intensity", "Glow Intensity", num(1.0), slider(0.0, 255.0, 0.0, 4.0, 1)),
-                p("operation", "Composite Original", Value::Enum(0), popup(&["On Top", "Behind", "None"])),
+                p("operation", "Composite Original", Value::Enum(0), popup(&["Behind", "On Top", "None"])),
                 p("glowOperation", "Glow Operation", Value::Enum(1), popup(&GLOW_OPERATIONS)),
                 p("colors", "Glow Colors", Value::Enum(0), popup(&["Original Colors", "A & B Colors", "Arbitrary Map"])),
                 // Arbitrary Map: "red points | green points | blue points" (Curves format).
@@ -1270,6 +1270,24 @@ mod tests {
                 let ae = 1.0 - red / 255.0;
                 assert!((p[3] - ae).abs() < 3.0 / 255.0, "radius {radius} intensity {intensity} op {operation} at {d} px: alpha {} vs AE {ae}", p[3]);
                 assert!(p[0].abs() < 1e-6, "the halo is black: {p:?}");
+            }
+        }
+    }
+
+    // AE 26.0, opaque orange card. The popup names refer to the original.
+    #[test]
+    fn glow_composite_original_uses_the_selected_layer_order() {
+        let fx = crate::find("ec.stylize.glow").unwrap();
+        let param = fx.params.iter().find(|p| p.id == "operation").unwrap();
+        let ParamUi::Popup { options } = &param.ui else { panic!() };
+        for (label, red) in [("On Top", 199.0), ("Behind", 255.0)] {
+            let mode = options.iter().position(|s| s == label).unwrap() as u32;
+            let img = effectcraft_raster::Image::filled(50, 40, [0.78, 0.38, 0.13, 1.0]);
+            let o = run_fx("ec.stylize.glow", &[("operation", Value::Enum(mode))], img, 0.0, EffectEnv::default());
+            let (x, y) = o.to_px([25.0, 20.0]);
+            let pixel = o.img.get(x as i64, y as i64);
+            for (v, expected) in pixel.into_iter().zip([red, 97.0, 33.0, 255.0]) {
+                assert!((v.min(1.0) * 255.0 - expected).abs() <= 1.0, "{label}: {pixel:?}");
             }
         }
     }

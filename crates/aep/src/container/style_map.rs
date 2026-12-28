@@ -49,7 +49,7 @@ pub enum StyleConv {
     Checkbox,
     /// A two-component value used as stored (Gradient Overlay Offset; 977).
     Vec2,
-    /// A gradient (`GCst`), not decoded: reported on import, never written.
+    /// A gradient (`GCst`), static channels imported, never written.
     Gradient,
 }
 

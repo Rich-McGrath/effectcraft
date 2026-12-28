@@ -392,6 +392,128 @@ pub const IDENTIFIER_DISPLAY: &[&str] = &["Colors", "Luma Matte", "Alpha Matte",
 
 /// The effects the importer converts.
 pub const EFFECTS: &[EffectMap] = &[
+    fx(
+        "ADBE Radial Shadow",
+        "ec.perspective.radialshadow",
+        &[
+            pm(1, K::Color, "color", Conv::Color),
+            pm(2, K::FixedSlider, "opacity", Conv::Percent { valid_max: 1.0 }),
+            pm(3, K::Point, "lightSource", Conv::Point),
+            pm(4, K::FixedSlider, "projectionDistance", Conv::Plain { valid_max: 100.0 }),
+            pm(5, K::FixedSlider, "softness", Conv::Plain { valid_max: 100.0 }),
+            pm(6, K::Popup, "render", Conv::Popup { default: 1, items: &["Regular", "Glass Edge"] }),
+            pm(7, K::FixedSlider, "colorInfluence", Conv::Percent { valid_max: 2.0 }),
+            pm(8, K::Checkbox, "shadowOnly", Conv::Checkbox),
+            pm(9, K::Checkbox, "resizeLayer", Conv::Checkbox),
+        ],
+    ),
+    fx(
+        "ADBE Lens Flare",
+        "ec.generate.lensflare",
+        &[
+            pm(1, K::Point, "flareCenter", Conv::Point),
+            pm(2, K::FloatSlider, "flareBrightness", Conv::Plain { valid_max: 300.0 }),
+            pm(3, K::Popup, "lensType", Conv::Popup { default: 1, items: &["50-300mm Zoom", "35mm Prime", "105mm Prime"] }),
+            pm(4, K::FixedSlider, "blendWithOriginal", Conv::Plain { valid_max: 100.0 }),
+        ],
+    ),
+    fx(
+        "ADBE Unsharp Mask2",
+        "ec.blur.unsharp",
+        &[
+            pm(1, K::FixedSlider, "amount", Conv::Plain { valid_max: 500.0 }),
+            pm(2, K::FixedSlider, "radius", Conv::Plain { valid_max: 500.0 }),
+            pm(3, K::FixedSlider, "threshold", Conv::Factor { valid_max: 1.0, factor: 255.0 }),
+        ],
+    ),
+    fx(
+        "CC RepeTile",
+        "ec.stylize.ccrepetile",
+        &[
+            pm_limited(1, K::IntSlider, "expandRight", Conv::Plain { valid_max: 20000.0 }, 0., 4000.),
+            pm_limited(2, K::IntSlider, "expandLeft", Conv::Plain { valid_max: 20000.0 }, 0., 4000.),
+            pm_limited(3, K::IntSlider, "expandDown", Conv::Plain { valid_max: 20000.0 }, 0., 4000.),
+            pm_limited(4, K::IntSlider, "expandUp", Conv::Plain { valid_max: 20000.0 }, 0., 4000.),
+            pm(
+                5,
+                K::Popup,
+                "tiling",
+                Conv::Popup {
+                    default: 1,
+                    items: &[
+                        "Repeat",
+                        "Checker Flip H",
+                        "Checker Flip V",
+                        "Unfold",
+                        "Checker 180 deg",
+                        "Checker Flip 45 deg",
+                        "Checker 90 deg CCW",
+                        "Checker 90 deg CW",
+                        "Rosette",
+                        "Random",
+                        "None",
+                        "(-",
+                        "Turn CW",
+                        "Turn CCW",
+                        "Twist",
+                        "Slide",
+                        "Brick",
+                    ],
+                },
+            ),
+            pm(6, K::FixedSlider, "blendBorders", Conv::Percent { valid_max: 1.0 }),
+        ],
+    ),
+    fx(
+        "CC Ball Action",
+        "ec.sim.ccballaction",
+        &[
+            pm(1, K::FixedSlider, "scatter", Conv::Plain { valid_max: 1024.0 }),
+            pm(
+                2,
+                K::Popup,
+                "rotationAxis",
+                Conv::Popup { default: 1, items: &["X Axis", "Y Axis", "Z Axis", "XY Axis", "XZ Axis", "YZ Axis", "XYZ Axis", "X15Z Axis", "XY15Z Axis"] },
+            ),
+            pm(3, K::Angle, "rotation", Conv::Angle),
+            pm(
+                4,
+                K::Popup,
+                "twistProperty",
+                Conv::Popup {
+                    default: 1,
+                    items: &[
+                        "X Axis",
+                        "Y Axis",
+                        "Center X",
+                        "Center Y",
+                        "Radius",
+                        "Random",
+                        "Red",
+                        "Green",
+                        "Blue",
+                        "Brightness",
+                        "Diamond",
+                        "Rectangular",
+                        "Fast Top",
+                    ],
+                },
+            ),
+            pm(5, K::Angle, "twistAngle", Conv::Angle),
+            pm(6, K::IntSlider, "gridSpacing", Conv::Plain { valid_max: 50.0 }),
+            pm_limited(7, K::FixedSlider, "ballSize", Conv::Plain { valid_max: 2000.0 }, 0., 400.),
+            pm(8, K::Angle, "scatterMotion", Conv::Angle),
+            pm(9, K::Popup, "coloring", Conv::Popup { default: 2, items: &["Crisp", "Medium", "Smooth"] }),
+            pm(10, K::FixedSlider, "shading", Conv::Plain { valid_max: 100. }),
+            pm_limited(11, K::FixedSlider, "displace", Conv::Plain { valid_max: 1024. }, -1000., 1000.),
+            pm(
+                12,
+                K::Popup,
+                "displaceProperty",
+                Conv::Popup { default: 4, items: &["Red", "Green", "Blue", "Brightness", "Saturation", "RGB", "Radius", "Diamond", "Spherize"] },
+            ),
+        ],
+    ),
     // Tint (356-364): Map Black To, Map White To, Amount to Tint; 4 = Swap Colors (a button).
     fx(
         "ADBE Tint",
@@ -1357,5 +1479,20 @@ mod tests {
         assert!(popup_keys_match("\u{39f}\u{3a3}", "\u{3bf}\u{3c2}"));
         assert!(!popup_keys_match("\u{39f}\u{3a3}", "\u{3bf}\u{3c3}"));
         assert_eq!(popup_key("\u{3a3}\u{39f}\u{3a3} Channel"), "\u{3c3}\u{3bf}\u{3c2}");
+    }
+
+    #[test]
+    fn effect_defaults_have_valid_one_based_popup_indices() {
+        for (id, n) in [("ADBE Lens Flare", 4), ("ADBE Radial Shadow", 9), ("CC Ball Action", 12), ("CC RepeTile", 6), ("ADBE Unsharp Mask2", 3)] {
+            let m = by_match_name(id).unwrap();
+            assert_eq!(m.params.len(), n);
+            for (i, p) in m.params.iter().enumerate() {
+                assert_eq!(i + 1, p.index);
+                if let Conv::Popup { default, items } = p.conv {
+                    assert!(default > 0 && default as usize <= items.len());
+                    assert_ne!(items[default as usize - 1], "(-");
+                }
+            }
+        }
     }
 }

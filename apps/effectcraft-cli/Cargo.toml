@@ -13,6 +13,9 @@ name = "effectcraft-cli"
 path = "src/main.rs"
 
 [dependencies]
+effectcraft-aep = { workspace = true, features = ["mogrt"] }
+effectcraft-text = { workspace = true }
+craft-mogrt = { path = "../../../wave2-pinned/crates/mogrt", default-features = false }
 effectcraft-engine = { workspace = true }
 effectcraft-host = { workspace = true }
 effectcraft-automation = { workspace = true }
@@ -28,3 +31,4 @@ effectcraft-sam2 = { workspace = true }
 serde_json = { workspace = true }
 image = { workspace = true }
 cpu-time = "1"
+effectcraft-raster = { workspace = true }

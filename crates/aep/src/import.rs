@@ -32,6 +32,8 @@ mod effects;
 mod lumetri;
 mod markers;
 mod masks;
+#[cfg(feature = "mogrt")]
+pub mod mogrt;
 mod placeholder;
 mod props;
 mod puppet;
@@ -97,9 +99,17 @@ fn any_font(_: &str) -> bool {
     true
 }
 
+/// Source identities retained for Essential Graphics targets across nested comps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SourceIds {
+    pub comps: std::collections::HashMap<u32, ItemId>,
+    pub layers: std::collections::HashMap<(u32, u32), effectcraft_project::LayerId>,
+}
+
 /// What an import created.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportResult {
+    pub source_ids: SourceIds,
     /// The folder holding the imported items.
     pub folder: ItemId,
     /// The compositions, in file order.
@@ -138,7 +148,8 @@ fn import_root(project: &mut Project, file: Root<'_, '_>, options: &ImportOption
     let view = crate::Project::of(file).ok_or(AepImportError::NoProject)?;
     // Work on a copy so a refusal leaves the project untouched (compositions are shared, cheap).
     let mut work = project.clone();
-    let (folder, comps, items, mut report) = build::run(&mut work, &view, options);
+    let mut source_ids = SourceIds::default();
+    let (folder, comps, items, mut report) = build::run(&mut work, &view, options, &mut source_ids);
     report.ae_version = report::AeVersionInfo::of_root(file);
     if let Some(line) = report.ae_version.limitation() {
         report.limitations.push(line);
@@ -154,7 +165,7 @@ fn import_root(project: &mut Project, file: Root<'_, '_>, options: &ImportOption
     }
     work.fix_next_id();
     *project = work;
-    Ok(ImportResult { folder, comps, items, report, settings })
+    Ok(ImportResult { source_ids, folder, comps, items, report, settings })
 }
 
 /// The report an import would produce, without touching any project (a dry run); every font

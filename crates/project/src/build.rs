@@ -31,6 +31,20 @@ pub(crate) fn popup(opts: &[&str]) -> ParamUi {
     ParamUi::Popup { options: opts.iter().map(|s| s.to_string()).collect() }
 }
 
+/// Add independent, non-spatial position channels to an imported transform.
+/// Missing axes inherit the combined property's base value.
+pub fn position_followers(ids: &mut Ids, tr: &mut PropGroup) {
+    let Some(base) = tr.get("position").map(|p| p.value.as_vec3()) else { return };
+    let Some(at) = tr.children.iter().position(|c| c.match_id() == "position") else { return };
+    for (d, (id, label)) in [("positionX", "X Position"), ("positionY", "Y Position"), ("positionZ", "Z Position")].into_iter().enumerate().rev() {
+        if tr.get(id).is_none() {
+            let mut prop = ids.prop(id, label, Value::Scalar(base[d])).with_ui(ParamUi::Number);
+            prop.three_d_only = d == 2;
+            tr.children.insert(at + 1, Node::Prop(prop));
+        }
+    }
+}
+
 /// Layer Transform group. Values are always 3D; 2D layers show two dimensions.
 pub fn transform(ids: &mut Ids, anchor: [f64; 2], position: [f64; 2]) -> PropGroup {
     let mut a = ids.prop("anchor", "Anchor Point", Value::Vec3([anchor[0], anchor[1], 0.0])).with_ui(ParamUi::Point).spatial();

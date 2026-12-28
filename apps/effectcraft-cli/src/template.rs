@@ -17,7 +17,8 @@ pub(super) fn validate(cmd: &str, args: &Args) -> Result<(), Failure> {
     if args.opt("--template").is_none() {
         return Ok(());
     }
-    if !matches!(cmd, "render" | "render-frame" | "frame") {
+    let ae = args.opt("--template").is_some_and(crate::mogrt::accepts);
+    if !matches!(cmd, "render" | "render-frame" | "frame") && !(cmd == "bench" && ae) {
         return usage_err("--template is available for render and render-frame");
     }
     if args.project.is_some() || args.flag("--demo") || args.opt("--bridge").is_some() || args.flag("--queue") || args.opt("--comp").is_some() {
@@ -100,6 +101,9 @@ fn preflight(s: &Session, path: &str, values: &Map<String, Value>) -> Result<(),
 pub(super) fn prepare(s: &mut Session, args: &Args) -> Result<(), Failure> {
     let Some(path) = args.opt("--template") else { return Ok(()) };
     let values = values(args)?;
+    if crate::mogrt::accepts(path) {
+        return crate::mogrt::prepare(s, &values);
+    }
     if !values.is_empty() {
         preflight(s, path, &values)?;
     }

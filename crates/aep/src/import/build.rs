@@ -67,7 +67,12 @@ struct Ctx<'o> {
     sequence_bytes: u64,
 }
 
-pub(crate) fn run(project: &mut Project, view: &AepProject<'_, '_>, options: &ImportOptions<'_>) -> (ItemId, Vec<ItemId>, Vec<ItemId>, ImportReport) {
+pub(crate) fn run(
+    project: &mut Project,
+    view: &AepProject<'_, '_>,
+    options: &ImportOptions<'_>,
+    source_ids: &mut super::SourceIds,
+) -> (ItemId, Vec<ItemId>, Vec<ItemId>, ImportReport) {
     let mut cx = Ctx {
         sources: HashMap::new(),
         precomps: Precomps::default(),
@@ -147,7 +152,7 @@ pub(crate) fn run(project: &mut Project, view: &AepProject<'_, '_>, options: &Im
     cx.precomps = Precomps::new(&precomp_candidates(&cx.sources, &pending));
     let defs = view.effect_definition_index();
     for p in &pending {
-        build_layers(project, &mut cx, &defs, p);
+        build_layers(project, &mut cx, &defs, p, source_ids);
     }
 
     let Ctx { created, col, .. } = cx;
@@ -524,7 +529,14 @@ fn anchor_unit(camera_or_light: bool, text_or_shape: bool, null: bool, size: (u3
     }
 }
 
-fn build_layers(project: &mut Project, cx: &mut Ctx<'_>, defs: &EffectDefinitions<'_, '_>, p: &PendingComp<'_, '_>) {
+fn record_source_ids(p: &PendingComp<'_, '_>, ids: &HashMap<u32, LayerId>, source_ids: &mut super::SourceIds) {
+    if let Some(raw) = p.item.id() {
+        source_ids.comps.insert(raw, p.id);
+        source_ids.layers.extend(ids.iter().map(|(&src, &dst)| ((raw, src), dst)));
+    }
+}
+
+fn build_layers(project: &mut Project, cx: &mut Ctx<'_>, defs: &EffectDefinitions<'_, '_>, p: &PendingComp<'_, '_>, source_ids: &mut super::SourceIds) {
     let Some(comp_view) = p.item.comp() else { return };
     let Some(mut comp) = project.comp(p.id).cloned() else { return };
     let comp_name = project.item(p.id).map(|i| i.name.clone()).unwrap_or_default();
@@ -654,7 +666,7 @@ fn build_layers(project: &mut Project, cx: &mut Ctx<'_>, defs: &EffectDefinition
         // point of interest.
         let anchor = anchor_unit(is_camera || light.is_some(), is_text || is_shape, is_null, size);
         if let Some(tr) = l.props.sub_mut("transform") {
-            import_transform(&layer, &name, comp_size, anchor, &tm, tr, &mut cx.col);
+            import_transform(&layer, &name, comp_size, anchor, &tm, (tr, &mut Ids(&mut project.next_id)), &mut cx.col);
         }
         if is_camera || light.is_some() {
             // Byte 38 bit 0x40: a two-node camera and every light aim at the point of interest; a
@@ -709,6 +721,7 @@ fn build_layers(project: &mut Project, cx: &mut Ctx<'_>, defs: &EffectDefinition
         comp.layers.push(l);
     }
 
+    record_source_ids(p, &ids, source_ids);
     // Project layer id -> position in `comp.layers` (the first, as `Comp::layer_mut` finds it):
     // one lookup per link instead of a scan of the layers, which made a composition of many
     // parented, matted or referenced layers quadratic.

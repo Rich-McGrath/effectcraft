@@ -405,6 +405,39 @@ pub fn vector_fit(f: &Footage, doc: [f64; 2], own: (u32, u32), scale: f64) -> ((
     ((side(size.0), side(size.1)), [scale * f64::from(size.0) / doc[0], scale * f64::from(size.1) / doc[1]])
 }
 
+/// Package-local decoded footage indexed by project item and source time.
+/// A single frame at zero represents a still. No filesystem fallback.
+#[derive(Default)]
+pub struct MemoryFootage {
+    frames: std::collections::HashMap<ItemId, std::collections::BTreeMap<Tick, Arc<Image>>>,
+}
+impl MemoryFootage {
+    pub fn insert(&mut self, item: ItemId, time: Tick, image: Arc<Image>) {
+        self.frames.entry(item).or_default().insert(time, image);
+    }
+}
+impl FootageSource for MemoryFootage {
+    fn frame(&self, item: ItemId, _: &Footage, t: Tick) -> Option<Arc<Image>> {
+        self.frames.get(&item)?.range(..=t).next_back().map(|(_, frame)| frame.clone())
+    }
+    fn recording(&self, _: &ReadLog, f: &mut dyn FnMut()) {
+        f()
+    }
+}
+
+#[test]
+fn memory_footage_selects_only_the_requested_item_and_time() {
+    let mut src = MemoryFootage::default();
+    let f = Footage::default();
+    let first = Arc::new(Image::new(1, 1));
+    src.insert(ItemId(1), Tick(0), first.clone());
+    src.insert(ItemId(1), Tick(8), Arc::new(Image::new(2, 2)));
+    assert!(src.frame(ItemId(2), &f, Tick(0)).is_none());
+    assert!(src.frame(ItemId(1), &f, Tick(-1)).is_none());
+    assert!(src.frame(ItemId(1), &f, Tick(7)).is_some_and(|a| Arc::ptr_eq(&a, &first)));
+    assert!(src.frame(ItemId(1), &f, Tick(8)).is_some_and(|a| !Arc::ptr_eq(&a, &first)));
+}
+
 /// No footage available (renders footage layers as transparent).
 pub struct NoFootage;
 

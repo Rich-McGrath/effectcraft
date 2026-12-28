@@ -13,6 +13,13 @@ use effectcraft_project::{Expression, PropGroup as EcGroup, Property as EcProp};
 use crate::import::report::{Collector, LossCategory};
 use crate::import::time::TimeMap;
 
+/// Shape paints and styles share the same static colour and alpha record.
+pub(super) fn gradient(node: PropNode<'_, '_>) -> Option<effectcraft_keyframe::Gradient> {
+    let PropNode::Other(gcst) = node else { return None };
+    let (colors, opacities) = craft_aep::gcst_channels(gcst).ok()?;
+    Some(effectcraft_keyframe::Gradient { colors, opacities })
+}
+
 /// Which property is being converted: one of the five Transform properties, a mask property, or
 /// an effect parameter (see `effects.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,9 +136,7 @@ pub(crate) fn sane(v: &Value) -> bool {
 const SPECS: [(&str, &str); 5] =
     [("ADBE Anchor Point", "anchor"), ("ADBE Position", "position"), ("ADBE Scale", "scale"), ("ADBE Rotate Z", "rotation"), ("ADBE Opacity", "opacity")];
 
-/// Match names of the transform group that are always present and carry nothing in their default
-/// state (the separated position dimensions and the reflection switch).
-const IGNORED: [&str; 4] = ["ADBE Position_0", "ADBE Position_1", "ADBE Position_2", "ADBE Envir Appear in Reflect"];
+const AXES: [(&str, &str); 3] = [("ADBE Position_0", "positionX"), ("ADBE Position_1", "positionY"), ("ADBE Position_2", "positionZ")];
 
 /// How the stored Anchor Point becomes pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +168,7 @@ pub(crate) fn import_transform(
     comp: (u32, u32),
     anchor: AnchorUnit,
     tm: &TimeMap,
-    target: &mut EcGroup,
+    (target, ids): (&mut EcGroup, &mut effectcraft_project::build::Ids),
     col: &mut Collector,
 ) {
     let Some(tr) = layer.transform(comp.0, comp.1) else { return };
@@ -213,14 +218,23 @@ pub(crate) fn import_transform(
         }
         import_expression(&node, prop, col);
     }
-    for (match_name, id) in ROTATIONS {
+    let separated =
+        AXES.iter().any(|(name, _)| matches!(group.get(name),Some(PropNode::Property(p)) if p.flags()==Some(1)||p.is_animated()||p.expression().is_some()));
+    if separated {
+        effectcraft_project::build::position_followers(ids, target);
+    }
+    for (match_name, id) in ROTATIONS.into_iter().chain(AXES.into_iter().filter(|_| separated)) {
         let Some(PropNode::Property(node)) = group.get(match_name) else { continue };
+        let axis = AXES.contains(&(match_name, id));
+        if axis && node.flags() != Some(1) && !node.is_animated() && node.expression().is_none() {
+            continue;
+        }
         let Some(prop) = target.get_mut(id) else {
             col.lose_with(LossCategory::TransformProperties, || format!("{layer_name}: {match_name}"));
             continue;
         };
         if node.is_animated() {
-            import_keys(&node, Kind::Rotation, layer_name, match_name, tm, prop, col);
+            import_keys(&node, if axis { Kind::Number } else { Kind::Rotation }, layer_name, match_name, tm, prop, col);
         } else if let Some(v) = node.static_value().and_then(|v| v.first().copied()) {
             let value = Value::Scalar(v);
             if sane(&value) {
@@ -301,13 +315,13 @@ fn import_orientation_keys(layer: &AepLayer<'_, '_>, layer_name: &str, tm: &Time
 fn report_other_properties(group: &PropGroup<'_, '_>, layer_name: &str, col: &mut Collector) {
     for entry in group.entries() {
         let name = entry.match_name.as_str();
-        if SPECS.iter().chain(ROTATIONS.iter()).any(|(m, _)| *m == name) || name == "ADBE Group End" {
+        if SPECS.iter().chain(ROTATIONS.iter()).chain(AXES.iter()).any(|(m, _)| *m == name) || name == "ADBE Group End" {
             continue;
         }
         let PropNode::Property(p) = entry.node else { continue };
         // A property in its default state (`tdsb` 3) holds nothing to lose.
         let stored = p.is_animated() || p.flags() == Some(1) || p.expression().is_some();
-        if stored && !(IGNORED.contains(&name) && p.flags() != Some(1) && !p.is_animated()) {
+        if stored && !(name == "ADBE Envir Appear in Reflect" && p.flags() != Some(1) && !p.is_animated()) {
             col.lose_with(LossCategory::TransformProperties, || format!("{layer_name}: {name}"));
         }
     }
@@ -466,6 +480,19 @@ pub(crate) fn import_keys(node: &AepProp<'_, '_>, kind: Kind, layer_name: &str, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn followers_preserve_unanimated_axes() {
+        use effectcraft_project::build::{Ids, position_followers, transform};
+        let mut next = 1;
+        let mut ids = Ids(&mut next);
+        let mut tr = transform(&mut ids, [0.; 2], [12., 23.]);
+        position_followers(&mut ids, &mut tr);
+        tr.get_mut("positionX").unwrap().value = Value::Scalar(42.);
+        position_followers(&mut ids, &mut tr);
+        assert_eq!(tr.get("positionX").unwrap().value, Value::Scalar(42.));
+        assert_eq!(tr.get("positionY").unwrap().value, Value::Scalar(23.));
+        assert!(tr.get("positionZ").unwrap().three_d_only);
+    }
     use super::*;
     use effectcraft_time::Tick;
 

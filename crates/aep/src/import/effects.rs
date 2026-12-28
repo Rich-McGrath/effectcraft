@@ -245,8 +245,23 @@ pub(crate) fn param_label(p: &EffectParam<'_, '_>) -> String {
     if p.name.trim().is_empty() { p.match_name.clone() } else { format!("{} ({})", p.name.trim(), p.match_name) }
 }
 
-/// Imports one parameter of `fx` into its EffectCraft property: its keyframes, the value in its
-/// record or the `pard` default, with a loss for what cannot be read or mapped.
+/// These effects inserted or reordered parameters in newer projects. The
+/// parameter match name retains its original number even when parT moves.
+fn parameter_slot(effect: &str, name: &str, slot: usize) -> usize {
+    if matches!(effect, "CC Ball Action" | "ADBE Unsharp Mask2") {
+        name.strip_prefix(effect).and_then(|n| n.strip_prefix('-')).and_then(|n| n.parse().ok()).unwrap_or(slot)
+    } else {
+        slot
+    }
+}
+
+#[test]
+fn moved_parameters_use_persistent_numbers() {
+    assert_eq!(parameter_slot("CC Ball Action", "CC Ball Action-0006", 1), 6);
+    assert_eq!(parameter_slot("ADBE Unsharp Mask2", "ADBE Unsharp Mask2-0003", 4), 3);
+}
+
+/// Imports a parameter from its keys, value record or the `pard` default, with a loss for what cannot be read or mapped.
 fn import_param(fx: &AepEffect<'_, '_>, map: &EffectMap, p: &EffectParam<'_, '_>, cx: &LayerCtx<'_>, shown: &str, out: ParamOut<'_>) {
     let ParamOut { group, refs, col } = out;
     if carries_nothing(p) {
@@ -258,7 +273,8 @@ fn import_param(fx: &AepEffect<'_, '_>, map: &EffectMap, p: &EffectParam<'_, '_>
         import_extra(fx, map.extra, p, &here, cx.size, group, col);
         return;
     }
-    let Some(m) = map.params.iter().find(|m| m.index == p.index) else {
+    let index = parameter_slot(map.match_name, &p.match_name, p.index);
+    let Some(m) = map.params.iter().find(|m| m.index == index) else {
         // Not in the table: lost only when the file stores something for it. A layer parameter
         // set to no layer (its record always exists, Timewarp's Matte Layer 529) holds nothing.
         if p.stored().is_some() && !matches!(p.stored_value(), Some(ParamValue::Layer(0))) {
@@ -500,9 +516,11 @@ fn popup_mapping(file_items: &[String], ui: &ParamUi) -> Option<Vec<Option<u32>>
                     return None;
                 }
                 let key = popup_key(item);
+                let axis = || options.iter().position(|o| o.strip_suffix(" axis") == Some(key.as_str()));
                 options
                     .iter()
                     .position(|o| *o == key)
+                    .or_else(axis)
                     .or_else(|| popup_alias(&key).and_then(|a| options.iter().position(|o| o == a)))
                     .and_then(|i| u32::try_from(i).ok())
             })

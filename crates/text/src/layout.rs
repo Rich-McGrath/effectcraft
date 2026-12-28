@@ -1571,6 +1571,7 @@ pub fn layout_rich(text: &str, runs: &[(Range<usize>, TextStyle)], paras: &[Para
         return Arc::new(layout_rich_uncached(text, runs, paras));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    fonts::scope_id().hash(&mut h);
     text.hash(&mut h);
     runs.hash(&mut h);
     paras.hash(&mut h);

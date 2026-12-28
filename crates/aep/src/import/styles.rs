@@ -6,7 +6,7 @@
 //! records, keys and expressions are applied. Global Light Angle / Altitude are one setting per
 //! composition in EffectCraft: they land on the layer's Blending Options and the composition
 //! adopts them afterwards ([`effectcraft_project::styles::sync_comp`]). Not imported, reported:
-//! gradients (`GCst`, not decoded), Pattern Overlay, keys on popups and
+//! animated gradients, Pattern Overlay, keys on popups and
 //! checkboxes, and styles on layers that take none here (adjustment layers, cameras, lights).
 //! Bit 0 of a switch group's flags is the eye: 0 is a style switched off (988), and 2 is a
 //! style that is not applied. State 3 (bits 0 and 1) is an applied style with the eye on
@@ -55,8 +55,10 @@ fn key_kind(conv: StyleConv) -> Option<Kind> {
 /// One parameter: the default (After Effects'), then the record if there is one.
 fn import_param(spec: &StyleParam, full: &str, node: Option<PropNode<'_, '_>>, prop: &mut EcProp, tm: &TimeMap, what: &str, col: &mut Collector) {
     if spec.conv == StyleConv::Gradient {
-        if node.is_some() {
-            col.lose_with(LossCategory::LayerStyles, || format!("{what}: {full} (gradient colours are not decoded, EffectCraft's default gradient kept)"));
+        if let Some(gradient) = node.and_then(super::props::gradient) {
+            prop.value = Value::Gradient(gradient);
+        } else if node.is_some() {
+            col.lose_with(LossCategory::LayerStyles, || format!("{what}: {full} (unsupported gradient record, EffectCraft's default gradient kept)"));
         }
         return;
     }

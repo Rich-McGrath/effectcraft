@@ -13,7 +13,7 @@
 //!
 //! Not imported, and reported in [`LossCategory::ShapeLayers`]: items other than the ones above
 //! (wiggle, zig zag, pucker, twist, ...), stroke dashes, taper and wave with set values,
-//! blend modes and composite order of items, shape directions, the colour stops of a gradient
+//! blend modes and composite order of items, shape directions, unsupported gradient records
 //! (the default white-to-black arrives; the stops of 480 / 519 have no record), and the material
 //! options of extruded shapes.
 
@@ -175,10 +175,17 @@ fn item(match_name: &str, g: &AepGroup<'_, '_>, depth: usize, cx: &mut Cx<'_, '_
         }
         "ADBE Vector Graphic - G-Fill" | "ADBE Vector Graphic - G-Stroke" => {
             let fill = match_name == "ADBE Vector Graphic - G-Fill";
+            let gradient = match g.get("ADBE Vector Grad Colors") {
+                None => Gradient::default(),
+                Some(node) => super::props::gradient(node).unwrap_or_else(|| {
+                    cx.col.lose(LossCategory::ShapeLayers, format!("{}: unsupported gradient record, white to black used", cx.what));
+                    Gradient::default()
+                }),
+            };
             let mut s = if fill {
-                build::shape_gradient_fill(cx.ids, false, [0.0, 0.0], [100.0, 0.0], Gradient::default())
+                build::shape_gradient_fill(cx.ids, false, [0.0, 0.0], [100.0, 0.0], gradient)
             } else {
-                build::shape_gradient_stroke(cx.ids, false, [0.0, 0.0], [100.0, 0.0], Gradient::default(), 2.0)
+                build::shape_gradient_stroke(cx.ids, false, [0.0, 0.0], [100.0, 0.0], gradient, 2.0)
             };
             set(&mut s, "type", g, "ADBE Vector Grad Type", Kind::EffectPopup(2), cx);
             set(&mut s, "start", g, "ADBE Vector Grad Start Pt", Kind::Vec2, cx);
@@ -193,9 +200,6 @@ fn item(match_name: &str, g: &AepGroup<'_, '_>, depth: usize, cx: &mut Cx<'_, '_
             // Highlight length and angle are stored, but only their default 0 is sampled (332).
             not_zero(g, "ADBE Vector Grad HiLite Length", "gradient highlight length", cx);
             not_zero(g, "ADBE Vector Grad HiLite Angle", "gradient highlight angle", cx);
-            if g.get("ADBE Vector Grad Colors").is_some() {
-                cx.col.lose(LossCategory::ShapeLayers, format!("{}: the colour stops of a gradient are not decoded, white to black used", cx.what));
-            }
             let mut known: Vec<&str> = vec![
                 "ADBE Vector Grad Type",
                 "ADBE Vector Grad Start Pt",

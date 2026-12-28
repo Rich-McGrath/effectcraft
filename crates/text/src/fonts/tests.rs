@@ -656,3 +656,19 @@ fn a_font_file_replaced_at_the_same_path_is_read_again() {
     assert_eq!(new_meta.len(), 11);
     assert_eq!(old.as_slice(), b"old");
 }
+
+#[test]
+fn package_faces_are_local_to_the_scope() {
+    let fonts = PrivateFonts::new([INTER_REGULAR.to_vec()]);
+    let before = resolve("Inter", "Regular").face;
+    fonts.scope(|| {
+        let id = resolve("Inter", "Regular").face;
+        assert_ne!(before, id);
+        assert_eq!(face(id).info.origin, "package");
+        PrivateFonts::default().scope(|| assert_eq!(resolve("Inter", "Regular").face, before));
+        assert_eq!(resolve("Inter", "Regular").face, id);
+    });
+    assert_eq!(resolve("Inter", "Regular").face, before);
+    assert!(is_sync_face(std::path::Path::new("Adobe/CoreSync/plugins/livetype/w/123")));
+    assert!(!is_sync_face(std::path::Path::new("other/123")));
+}

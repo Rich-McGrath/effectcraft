@@ -546,7 +546,8 @@ pub fn substitute(ch: char, x: &CharXf) -> Option<char> {
             Some(c)
         }
     }?;
-    (out != ch).then_some(out)
+    // Shifted control codes occupy a slot but have no visible glyph.
+    (out != ch).then_some(if out.is_control() { ' ' } else { out })
 }
 
 /// The Source Text value at the current time.
