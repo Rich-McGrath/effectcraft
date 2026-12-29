@@ -60,15 +60,18 @@ fn warp_into(e: &mut Enc, dst: &GpuImage, src: &GpuImage, m: &Mat3, opts: WarpOp
         return None;
     }
     let inv0 = m.inverse()?;
-    // Minification: pick a pre-filtered level so sampling doesn't alias.
+    // Minification: axis-aligned bilinear downscaling integrates the exact pixel footprint (up to
+    // 4×4 taps, matching CPU `sample_box_min`); deeper scales halve first to bound work.
     let scale = m.mean_scale();
     let mut img = src.clone();
     let mut inv = inv0;
-    if scale < 0.5 && m.is_affine() {
+    let axis_aligned = m.is_affine() && inv.0[0][1] == 0.0 && inv.0[1][0] == 0.0;
+    let halve_below = if sampling == Sampling::Bilinear && axis_aligned { 0.25 } else { 0.5 };
+    if scale < halve_below && m.is_affine() {
         let mut s = scale * 2.0;
         let mut f = 0.5;
         img = half(e, src);
-        while s < 0.5 && img.width > 1 && img.height > 1 {
+        while s < halve_below && img.width > 1 && img.height > 1 {
             img = half(e, &img);
             f *= 0.5;
             s *= 2.0;
@@ -82,10 +85,11 @@ fn warp_into(e: &mut Enc, dst: &GpuImage, src: &GpuImage, m: &Mat3, opts: WarpOp
     }
     let (x0, x1) = (area.x0.max(0.0) as u32, area.x1.min(dst.width as f64) as u32);
     let (y0, y1) = (area.y0.max(0.0) as u32, area.y1.min(dst.height as f64) as u32);
+    let box_min = sampling == Sampling::Bilinear && axis_aligned && (inv.0[0][0].abs() > 1.0 + 1e-6 || inv.0[1][1].abs() > 1.0 + 1e-6);
     let mut p = Params::default();
     let clear = matches!(mode, BlendMode::StencilAlpha | BlendMode::StencilLuma);
     let flags = u32::from(accumulate.is_some()) | if clear && accumulate.is_none() { 2 } else { 0 };
-    p.u[0] = [mode_id(mode), sampling_id(sampling), seed, flags];
+    p.u[0] = [mode_id(mode), if box_min { 3 } else { sampling_id(sampling) }, seed, flags];
     let r = rows(&inv);
     p.f[0] = r[0];
     p.f[1] = r[1];
@@ -167,6 +171,15 @@ pub fn adjust_mix(e: &mut Enc, canvas: &GpuImage, adjusted: &GpuImage, matte: &G
     p.f[0][0] = opacity;
     let out = e.scratch(canvas.width, canvas.height);
     e.pixels("adjust_mix", &p, canvas, Some(adjusted), &out, Some(&rows));
+    out
+}
+
+/// Linear blend `a + (b - a) * t` on the GPU (used for unmasked full-canvas adjustments).
+pub fn lerp_img(e: &mut Enc, a: &GpuImage, b: &GpuImage, t: f32) -> GpuImage {
+    let mut p = Params::default();
+    p.f[0][0] = t;
+    let out = e.scratch(a.width, a.height);
+    e.pixels("lerp_img", &p, a, Some(b), &out, None);
     out
 }
 

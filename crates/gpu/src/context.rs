@@ -29,7 +29,8 @@ const ENTRIES: &[&str] = &[
 /// (building all ~200 up front kept Chrome's GPU process busy past its watchdog, #1590, and
 /// FXC took over a minute, #613), and one that fails to build (a driver's shader compiler
 /// rejecting it) leaves its effects to the CPU instead of turning the whole compositor off.
-const EFFECT_ENTRIES: &[&str] = &["box_h", "box_v", "directional", "glow_bright", "glow_combine", "shadow_make", "shadow_combine", "pointwise"];
+const EFFECT_ENTRIES: &[&str] =
+    &["box_h", "box_v", "box_h_small", "box_v_small", "directional", "glow_bright", "glow_combine", "shadow_make", "shadow_combine", "pointwise", "lerp_img"];
 
 /// Entry points that also bind group 1 (four read-only storage buffers; see
 /// [`Enc::dispatch_ext`]). Like the effect kernels, one that fails to build (FXC on DirectX 12
@@ -77,6 +78,7 @@ const FAMILIES: &[(&str, &[&str], &[&str])] = &[
     ("fx_time", &[include_str!("shaders/fx_time.wgsl")], crate::fx_time::KERNELS),
     ("fx_pixel2", &[include_str!("shaders/fx_stylize.wgsl"), include_str!("shaders/fx_pixel2.wgsl")], crate::fx_pixel2::KERNELS),
     ("fx_gen2", &[include_str!("shaders/fx_gen2.wgsl")], crate::fx_gen2::KERNELS),
+    ("styles", &[include_str!("shaders/styles.wgsl")], crate::styles::KERNELS),
     ("inpaint", &[include_str!("shaders/inpaint.wgsl")], crate::inpaint::KERNELS),
 ];
 
@@ -116,7 +118,7 @@ type EffectPipelines = HashMap<&'static str, (usize, std::sync::OnceLock<Result<
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
 /// Working textures kept for reuse once their last image is dropped (bytes).
-const POOL_BUDGET: usize = 256 << 20;
+const POOL_BUDGET: usize = 512 << 20;
 
 /// Frames after which a size the pool was not asked for is stale: only stale sizes are
 /// evicted to make room (see [`Pool::make_free`]).
@@ -667,8 +669,99 @@ struct Upload {
 #[derive(Default)]
 struct Uploads {
     map: HashMap<usize, Upload>,
+    opaque: HashMap<usize, (Weak<Buf>, bool)>,
     bytes: usize,
     clock: u64,
+}
+
+#[derive(Clone)]
+pub(crate) enum ResidentEntry {
+    Plain(crate::effects::GBuf),
+    Styled(crate::styles::GpuStyled),
+}
+
+impl ResidentEntry {
+    fn escape(&self) {
+        match self {
+            ResidentEntry::Plain(b) => b.img.escape(),
+            ResidentEntry::Styled(st) => {
+                st.body.img.escape();
+                st.content.img.escape();
+                for (p, _) in &st.passes {
+                    p.img.escape();
+                }
+            }
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        let img = |g: &GpuImage| (g.width as usize).saturating_mul(g.height as usize).saturating_mul(16);
+        match self {
+            ResidentEntry::Plain(b) => img(&b.img),
+            ResidentEntry::Styled(st) => {
+                img(&st.body.img)
+                    .saturating_add(img(&st.content.img))
+                    .saturating_add(st.passes.iter().map(|(p, _)| img(&p.img)).sum::<usize>())
+            }
+        }
+    }
+}
+
+struct ResidentSlot {
+    entry: ResidentEntry,
+    bytes: usize,
+    last_use: u64,
+}
+
+#[derive(Default)]
+struct ResidentCache {
+    map: HashMap<u64, ResidentSlot>,
+    bytes: usize,
+    clock: u64,
+}
+
+/// Zero-readback premultiplied linear `Rgba16Float` output pipelines (built on first use).
+struct LinearOutPipe {
+    bgl: wgpu::BindGroupLayout,
+    copy_linear: wgpu::ComputePipeline,
+    srgb_to_linear: wgpu::ComputePipeline,
+}
+
+impl LinearOutPipe {
+    fn new(device: &wgpu::Device) -> Result<Self, String> {
+        let module = init_resource(device, "linear_out shader module", || {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("effectcraft linear_out"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("shaders/linear_out.wgsl").into()),
+            })
+        })?;
+        let bgl = init_resource(device, "linear_out bind-group layout", || {
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("effectcraft linear_out"),
+                entries: &[tex_entry(1), storage_tex_entry(3, wgpu::TextureFormat::Rgba16Float)],
+            })
+        })?;
+        let layout = init_resource(device, "linear_out pipeline layout", || {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("effectcraft linear_out"),
+                bind_group_layouts: &[Some(&bgl)],
+                immediate_size: 0,
+            })
+        })?;
+        let build = |entry: &'static str| {
+            init_resource(device, entry, || {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
+            })
+        };
+        Ok(Self { bgl, copy_linear: build("copy_linear")?, srgb_to_linear: build("srgb_to_linear")? })
+    }
 }
 
 /// The device and everything compiled for it.
@@ -699,6 +792,7 @@ pub struct GpuContext {
     dummy_tex: wgpu::TextureView,
     dummy_buf: wgpu::Buffer,
     uploads: Mutex<Uploads>,
+    resident: Mutex<ResidentCache>,
     pub(crate) lut_tables: Mutex<crate::fx_lut::ResidentTables>,
     /// Uploaded footage pictures, shared by the layers that show them (see [`crate::upload`]).
     pictures: Mutex<crate::upload::Pictures>,
@@ -729,6 +823,8 @@ pub struct GpuContext {
     pub(crate) software: bool,
     /// Export frame → YUV 4:2:0 kernel (built on first use).
     pub(crate) yuv: std::sync::OnceLock<Result<crate::yuv::YuvPipe, String>>,
+    /// Working Rgba32Float → premultiplied linear Rgba16Float output kernels (built on first use).
+    linear_out: std::sync::OnceLock<Result<LinearOutPipe, String>>,
     readbacks: Arc<crate::readback::Readbacks>,
     /// Serializes `device.poll` across threads (`wgpu-core 30.0.1` can panic on concurrent
     /// `Device::maintain` when two callers poll the same device at once). Shared by every
@@ -834,6 +930,12 @@ impl GpuContext {
     /// Preserves the host's device handlers. The host must forward failures using
     /// [`Self::device_failure_notifier`] for immediate readback cancellation.
     pub fn new(adapter: &wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Result<GpuContext, String> {
+        Self::new_with_poll_lock(adapter, device, queue, Default::default())
+    }
+
+    /// [`Self::new`], sharing an explicit `poll_lock` with a host compositor that also polls the
+    /// same `wgpu::Device` across threads.
+    pub fn new_with_poll_lock(adapter: &wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue, poll_lock: Arc<Mutex<()>>) -> Result<GpuContext, String> {
         let info = adapter.get_info();
         let median_kernel = crate::fx_noise::MedianKernel::for_adapter(info.backend, info.device_type);
         #[cfg(test)]
@@ -1032,6 +1134,7 @@ impl GpuContext {
             dummy,
             dummy_buf,
             uploads: Mutex::new(Uploads::default()),
+            resident: Mutex::new(ResidentCache::default()),
             lut_tables: Default::default(),
             pictures: Default::default(),
             upload_staging: Default::default(),
@@ -1043,16 +1146,33 @@ impl GpuContext {
             zeros: Default::default(),
             adv3d: std::sync::OnceLock::new(),
             yuv: std::sync::OnceLock::new(),
+            linear_out: std::sync::OnceLock::new(),
             software: info.device_type == wgpu::DeviceType::Cpu,
             adv3d_raster: adv3d_unsupported.is_none(),
             particles: Default::default(),
             particle_states: Default::default(),
             deferred: None,
             readbacks,
-            poll_lock: Default::default(),
+            poll_lock,
             command_budget: Default::default(),
             memcap,
         })
+    }
+
+    /// Shared mutex serializing `device.poll` calls across threads using the same `wgpu::Device`.
+    pub fn poll_lock(&self) -> Arc<Mutex<()>> {
+        Arc::clone(&self.poll_lock)
+    }
+
+    fn linear_out_pipe(&self) -> Option<&LinearOutPipe> {
+        self.linear_out
+            .get_or_init(|| {
+                LinearOutPipe::new(&self.device).inspect_err(|e| {
+                    log::warn!("gpu linear_out unavailable: {e}");
+                })
+            })
+            .as_ref()
+            .ok()
     }
 
     /// Whether this context has observed a readback timeout or device failure.
@@ -1586,6 +1706,7 @@ impl GpuContext {
             dummy: self.dummy.clone(),
             dummy_buf: self.dummy_buf.clone(),
             uploads: Mutex::new(Uploads::default()),
+            resident: Mutex::new(ResidentCache::default()),
             lut_tables: Default::default(),
             pictures: Default::default(),
             upload_staging: Default::default(),
@@ -1603,6 +1724,7 @@ impl GpuContext {
             readbacks: self.readbacks.clone(),
             software: self.software,
             yuv: std::sync::OnceLock::new(),
+            linear_out: std::sync::OnceLock::new(),
             poll_lock: self.poll_lock.clone(),
             command_budget: self.command_budget.clone(),
             memcap: self.memcap.fresh(),
@@ -1852,16 +1974,70 @@ impl GpuContext {
         if let Ok(mut p) = self.pictures.lock() {
             p.clear();
         }
+        if let Ok(mut r) = self.resident.lock() {
+            r.map.clear();
+            r.bytes = 0;
+        }
         if let Ok(mut tables) = self.lut_tables.lock() {
             *tables = Default::default();
         }
         self.upload_staging.clear();
     }
 
+    pub(crate) fn get_resident(&self, key: u64) -> Option<ResidentEntry> {
+        let mut r = self.resident.lock().ok()?;
+        r.clock += 1;
+        let now = r.clock;
+        let e = r.map.get_mut(&key)?;
+        e.last_use = now;
+        Some(e.entry.clone())
+    }
+
+    pub(crate) fn put_resident(&self, key: u64, entry: ResidentEntry) {
+        entry.escape();
+        let bytes = entry.bytes();
+        let budget = (self.upload_budget() / 2).max(128 << 20);
+        if bytes > budget {
+            return;
+        }
+        let Ok(mut r) = self.resident.lock() else { return };
+        r.clock += 1;
+        let now = r.clock;
+        if let Some(old) = r.map.insert(key, ResidentSlot { entry, bytes, last_use: now }) {
+            r.bytes = r.bytes.saturating_sub(old.bytes);
+        }
+        r.bytes = r.bytes.saturating_add(bytes);
+        while r.bytes > budget {
+            let Some(oldest) = r.map.iter().min_by_key(|(_, v)| v.last_use).map(|(k, _)| *k) else { break };
+            if let Some(old) = r.map.remove(&oldest) {
+                r.bytes = r.bytes.saturating_sub(old.bytes);
+            }
+        }
+    }
+
     /// Entries in the layer upload cache.
     #[cfg(test)]
     pub(crate) fn upload_entries(&self) -> usize {
         self.uploads.lock().map(|u| u.map.len()).unwrap_or_default()
+    }
+
+    /// Cached check of whether every pixel of `buf` has alpha >= 1.0 (computed once per `Arc<Buf>`).
+    pub(crate) fn buf_is_opaque(&self, buf: &Arc<Buf>) -> bool {
+        let key = Arc::as_ptr(buf) as usize;
+        if let Ok(u) = self.uploads.lock()
+            && let Some((weak, val)) = u.opaque.get(&key)
+            && weak.upgrade().is_some_and(|b| Arc::ptr_eq(&b, buf))
+        {
+            return *val;
+        }
+        let val = !buf.img.data.is_empty() && buf.img.data.iter().all(|px| px[3] >= 1.0 - 1e-6);
+        if let Ok(mut u) = self.uploads.lock() {
+            if u.opaque.len() >= 1024 {
+                u.opaque.retain(|_, (w, _)| w.strong_count() > 0);
+            }
+            u.opaque.insert(key, (Arc::downgrade(buf), val));
+        }
+        val
     }
 
     /// Upload a (layer cache) buffer, reusing the texture while the same `Arc` is alive: static
@@ -1969,6 +2145,13 @@ pub(crate) struct Enc<'g> {
     owner: u64,
     /// `owner` is lent ([`Enc::lent`]) and outlives this `Enc`.
     lent: bool,
+    /// Intra-frame deduplication cache for rendered nested compositions.
+    pub(crate) precomp_cache: HashMap<u64, GpuImage>,
+    /// Intra-frame deduplication cache for isolated collapsed precomp subtrees.
+    pub(crate) collapsed_cache: HashMap<u64, GpuImage>,
+    /// Intra-frame pure-integer-translation reuse cache for 2D collapsed precomps whose content
+    /// stays strictly inside the canvas borders: `(tx_px, ty_px, margin_px, image)`.
+    pub(crate) collapsed_shift_cache: HashMap<u64, (f64, f64, f64, GpuImage)>,
 }
 
 /// Images bound to a compute kernel's source, optional auxiliary and output slots.
@@ -2000,7 +2183,20 @@ impl<'g> Enc<'g> {
 
     pub fn new(g: &'g GpuContext) -> Enc<'g> {
         let owner = g.pool.lock().map(|mut p| p.register()).unwrap_or(0);
-        Enc { g, depth_source: None, enc: None, last_submit: None, pending: 0, missing: false, resident_only: false, owner, lent: false }
+        Enc {
+            g,
+            depth_source: None,
+            enc: None,
+            last_submit: None,
+            pending: 0,
+            missing: false,
+            resident_only: false,
+            owner,
+            lent: false,
+            precomp_cache: HashMap::new(),
+            collapsed_cache: HashMap::new(),
+            collapsed_shift_cache: HashMap::new(),
+        }
     }
 
     /// An `Enc` for self-contained work (an effect chain): once it is dropped, its working
@@ -2012,7 +2208,20 @@ impl<'g> Enc<'g> {
     /// effect's intermediates stayed allocated until the frame ended.
     pub(crate) fn lent(g: &'g GpuContext) -> Enc<'g> {
         let owner = g.pool.lock().map(|mut p| p.lend()).unwrap_or(0);
-        Enc { g, depth_source: None, enc: None, last_submit: None, pending: 0, missing: false, resident_only: false, owner, lent: true }
+        Enc {
+            g,
+            depth_source: None,
+            enc: None,
+            last_submit: None,
+            pending: 0,
+            missing: false,
+            resident_only: false,
+            owner,
+            lent: true,
+            precomp_cache: HashMap::new(),
+            collapsed_cache: HashMap::new(),
+            collapsed_shift_cache: HashMap::new(),
+        }
     }
 
     /// `img` is used by this `Enc`: if another `Enc` made it, that one must not reuse it at once
@@ -2513,6 +2722,40 @@ impl<'g> Enc<'g> {
             pass.dispatch_workgroups(w.div_ceil(16), h.div_ceil(16), 1);
         }
         tex
+    }
+
+    /// Convert to a premultiplied linear `Rgba16Float` texture for zero-readback NLE compositing.
+    /// When `srgb_to_linear` is true, applies exact IEC 61966-2-1 sRGB EOTF on unpremultiplied RGB.
+    pub fn linear_f16(&mut self, img: &GpuImage, srgb_to_linear: bool) -> Option<wgpu::Texture> {
+        self.uses(img);
+        let g = self.g;
+        let pipe = g.linear_out_pipe()?;
+        let tex = g.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("linear frame"),
+            size: wgpu::Extent3d { width: img.width, height: img.height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let src_view = img.texture.create_view(&Default::default());
+        let dst_view = tex.create_view(&Default::default());
+        let bg = g.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipe.bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&src_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&dst_view) },
+            ],
+        });
+        let enc = self.steps(1);
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("linear_out"), timestamp_writes: None });
+        pass.set_pipeline(if srgb_to_linear { &pipe.srgb_to_linear } else { &pipe.copy_linear });
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups(img.width.div_ceil(16), img.height.div_ceil(16), 1);
+        Some(tex)
     }
 }
 

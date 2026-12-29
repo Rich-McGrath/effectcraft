@@ -675,24 +675,15 @@ fn fxs_motiontile(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 
 // CC RepeTile (stylize2::repetile) into a new output size. data: per output column (tile index,
-// position in the tile), then per row. u[0] = (output width, tiling); f[0] = layer rect (x0, y0, w, h)
-@compute @workgroup_size(16, 16)
-fn fxs_repetile(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let p = vec2<i32>(gid.xy);
-    if (!fxs_inside(p)) {
-        return;
-    }
-    let w = P.u[0].x;
-    let x = u32(p.x);
-    let y = u32(p.y);
-    let ix = i32(data[2u * x]);
-    var fx = data[2u * x + 1u];
-    let iy = i32(data[2u * w + 2u * y]);
-    var fy = data[2u * w + 2u * y + 1u];
+// position in the tile), then per row. u[0] = (output width, tiling); f[0] = layer rect (x0, y0, w, h);
+// f[1] = (expandLeft, expandUp, blendBorders/100, 0).
+fn fxs_repetile_at(ix: i32, fx_in: f32, iy: i32, fy_in: f32, mode: u32, r: vec4<f32>) -> vec4<f32> {
+    var fx = fx_in;
+    var fy = fy_in;
     let odd = fxs_rem2(ix + iy) == 1;
     var flip_x = false;
     var flip_y = false;
-    switch P.u[0].y {
+    switch mode {
         case 1u: {
             flip_x = fxs_rem2(ix) == 1;
             flip_y = fxs_rem2(iy) == 1;
@@ -709,14 +700,70 @@ fn fxs_repetile(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         default: {}
     }
-    let r = P.f[0];
     if (flip_x) {
         fx = r.z - fx;
     }
     if (flip_y) {
         fy = r.w - fy;
     }
-    textureStore(out, p, sample_bilinear(src, r.x + fx, r.y + fy));
+    let sx = clamp(r.x + fx, r.x + 0.5, max(r.x + r.z - 0.5, r.x + 0.5));
+    let sy = clamp(r.y + fy, r.y + 0.5, max(r.y + r.w - 0.5, r.y + 0.5));
+    return sample_bilinear(src, sx, sy);
+}
+
+fn fxs_repetile_tiled(tx: f32, ty: f32, mode: u32, r: vec4<f32>) -> vec4<f32> {
+    let ixf = floor(tx / r.z);
+    let iyf = floor(ty / r.w);
+    return fxs_repetile_at(i32(ixf), tx - ixf * r.z, i32(iyf), ty - iyf * r.w, mode, r);
+}
+
+fn fxs_repetile_fade(d: f32, span: f32) -> f32 {
+    if (span > 0.0 && d < span) {
+        return 0.5 * (1.0 - d / span);
+    }
+    return 0.0;
+}
+
+@compute @workgroup_size(16, 16)
+fn fxs_repetile(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let p = vec2<i32>(gid.xy);
+    if (!fxs_inside(p)) {
+        return;
+    }
+    let w = P.u[0].x;
+    let mode = P.u[0].y;
+    let r = P.f[0];
+    let blend = P.f[1].z;
+    let x = u32(p.x);
+    let y = u32(p.y);
+    let ix = i32(data[2u * x]);
+    let lx = data[2u * x + 1u];
+    let iy = i32(data[2u * w + 2u * y]);
+    let ly = data[2u * w + 2u * y + 1u];
+    var col = fxs_repetile_at(ix, lx, iy, ly, mode, r);
+    if (blend > 0.0) {
+        let tx = f32(p.x) + 0.5 - P.f[1].x;
+        let ty = f32(p.y) + 0.5 - P.f[1].y;
+        let bw = blend * 0.5 * r.z;
+        let bh = blend * 0.5 * r.w;
+        let mx = select(tx + 2.0 * (r.z - lx), tx - 2.0 * lx, lx < r.z - lx);
+        let my = select(ty + 2.0 * (r.w - ly), ty - 2.0 * ly, ly < r.w - ly);
+        let fx = fxs_repetile_fade(min(lx, r.z - lx), bw);
+        let fy = fxs_repetile_fade(min(ly, r.w - ly), bh);
+        var a = col;
+        if (fx > 0.0) {
+            a = mix(a, fxs_repetile_tiled(mx, ty, mode, r), fx);
+        }
+        if (fy > 0.0) {
+            var b = fxs_repetile_tiled(tx, my, mode, r);
+            if (fx > 0.0) {
+                b = mix(b, fxs_repetile_tiled(mx, my, mode, r), fx);
+            }
+            a = mix(a, b, fy);
+        }
+        col = a;
+    }
+    textureStore(out, p, col);
 }
 
 // ---------------------------------------------------------------- Magnify (distort2::magnify)

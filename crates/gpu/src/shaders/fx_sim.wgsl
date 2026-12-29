@@ -145,25 +145,17 @@ fn fxm_sprite(at: u32, x: f32, y: f32) -> FxmShade {
             }
             cov = fxm_aa(m);
         }
-        // sim::Shape::Ball (CC Ball Action's Shading): the sphere's light and shine scaled by
-        // |shade| (data[at + 9]), lit from the lower right when shade < 0.
+        // sim::Shape::Ball (CC Ball Action's Shading): radially symmetric AE 26.0 rim shading.
         case 9u: {
             let d = sqrt(dx * dx + dy * dy);
-            let cv = fxm_aa(r - d);
+            let cv = clamp(r - d + 0.25, 0.0, 1.0);
             if (cv <= 0.0) {
                 return fxm_none();
             }
             let shade = data[at + 9u];
-            let nx = dx / r;
-            let ny = dy / r;
-            let nz = sqrt(max(1.0 - nx * nx - ny * ny, 0.0));
-            let m = select(1.0, -1.0, shade < 0.0);
-            let diff = max(nx * (-0.48 * m) + ny * (-0.58 * m) + nz * 0.66, 0.0);
-            let rz = 2.0 * diff * nz - 0.66;
-            let st = abs(shade);
-            let spec = powz(max(rz, 0.0), 20.0) * 0.6 * st;
-            let k = max(1.0 - st * 0.8 * (1.0 - diff), 0.0);
-            rgb = rgb * k + spec;
+            let u = min(d / r, 1.0);
+            let k = max(1.0 + shade * 0.375 * u * u, 0.0);
+            rgb = rgb * k;
             cov = cv;
         }
         default: {

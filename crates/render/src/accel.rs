@@ -450,4 +450,119 @@ impl<'a> Renderer<'a> {
     pub fn track_matte<'c>(&self, ctx: &EvalCtx<'c>, layer: &Layer) -> Option<(&'c Layer, MatteKind)> {
         layer.track_matte.and_then(|tm| ctx.comp.layer(tm.layer).filter(|m| m.id != layer.id).map(|m| (m, tm.kind)))
     }
+
+    /// The concatenated outer transform of any enclosing collapsed precomps.
+    pub fn outer_matrix(&self) -> Option<Mat3> {
+        self.outer
+    }
+
+    /// Hash key capturing inherited quality, motion-blur and nested-switches flags.
+    pub fn nested_look_key(&self) -> u64 {
+        self.nested_look()
+    }
+
+    /// Cache key for a layer's GPU-resident processed output (effects and optional styles),
+    /// scoped to the attached [`LayerCache`] instance and generation. `None` when caching is
+    /// disabled (cold renders), file reads are being tracked, or the layer is uncacheable.
+    pub fn resident_gpu_key(&self, ctx: &EvalCtx, layer: &Layer, include_styles: bool) -> Option<u64> {
+        let cache = self.cache?;
+        if self.reads.is_some() || self.reads_footage_rows(ctx, layer) {
+            return None;
+        }
+        let key = cache::layer_key(ctx, layer, self.raster_scale(ctx, layer), self.opts.draft, self.mb_on(ctx, layer))?;
+        let key = self.content_key(ctx, layer, self.clipped_key(ctx, layer, Some(key)))?;
+        let key = if include_styles { cache::styles_key(ctx, layer, key) } else { key };
+        let mut key = cache::derive(key, cache as *const crate::LayerCache as u64);
+        key = cache::derive(key, cache.generation());
+        key = cache::derive(key, u64::from(self.pipe.levels.map_or(0, f32::to_bits)));
+        Some(cache::derive(key, u64::from(self.pipe.to_blend().is_some())))
+    }
+
+    /// Minimum pixel margin between every visible layer's content inside `collapsed` and the
+    /// `out` canvas borders, or `None` if the subtree has 3D layers, adjustment layers, masks,
+    /// styles, or effects that can generate pixels outside content bounds (making pure integer
+    /// translation reuse of the rendered comp image unsafe).
+    pub fn collapsed_bounds_margin(&self, ctx: &EvalCtx, layer: &Layer, collapsed: &crate::Collapsed, out: (u32, u32)) -> Option<f64> {
+        if collapsed.has_overrides() || layer.is_3d() {
+            return None;
+        }
+        let (sub, nctx) = self.collapse_into(ctx, layer, collapsed, 1.0)?;
+        let mut bbox: Option<[f64; 4]> = None;
+        fn walk_bounds(r: &Renderer, ctx: &EvalCtx, outer: Mat3, scale: f64, depth: usize, bbox: &mut Option<[f64; 4]>) -> Option<()> {
+            if depth > 8 || ctx.comp.has_3d() {
+                return None;
+            }
+            for l in r.visible_layers(ctx) {
+                if l.is_3d()
+                    || l.switches.adjustment
+                    || l.masks().is_some_and(|m| !m.children.is_empty())
+                    || crate::styles::active(ctx, l)
+                    || (r.opts.motion_blur && ctx.comp.enable_motion_blur && l.switches.motion_blur)
+                {
+                    return None;
+                }
+                if l.switches.effects
+                    && let Some(fx) = l.effects()
+                {
+                    for g in fx.groups().filter(|g| g.enabled) {
+                        let effectcraft_project::GroupKind::Effect { effect } = &g.kind else { return None };
+                        // Only effects that strictly preserve alpha == 0 outside source bounds.
+                        if effect != "ec.generate.fill" && !effect.starts_with("ec.control.") {
+                            return None;
+                        }
+                    }
+                }
+                let (l2c, _) = ctx.layer_to_comp(l);
+                let combined = outer * l2c;
+                if let Some(col) = r.collapsed(ctx, l) {
+                    if col.has_overrides() {
+                        return None;
+                    }
+                    let (sub, nctx) = r.collapse_into(ctx, l, &col, 1.0)?;
+                    let sub_outer = sub.outer_matrix().unwrap_or(Mat3::IDENTITY);
+                    walk_bounds(&sub, &nctx, sub_outer, scale, depth + 1, bbox)?;
+                } else if let LayerSource::Comp { item } = l.source {
+                    let sub = r.nested();
+                    let nctx = sub.eval_ctx(item, ctx.nested_time(l))?;
+                    walk_bounds(&sub, &nctx, combined, scale, depth + 1, bbox)?;
+                } else {
+                    let b = content_bounds(ctx, l)?;
+                    let m = Mat3::scale(vec2(scale, scale)) * combined;
+                    for (cx, cy) in [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])] {
+                        let p = m.apply(vec2(cx, cy));
+                        if !p.x.is_finite() || !p.y.is_finite() {
+                            return None;
+                        }
+                        *bbox = Some(match *bbox {
+                            None => [p.x, p.y, p.x, p.y],
+                            Some([x0, y0, x1, y1]) => [x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y)],
+                        });
+                    }
+                }
+            }
+            Some(())
+        }
+        let outer = sub.outer_matrix().unwrap_or(Mat3::IDENTITY);
+        walk_bounds(&sub, &nctx, outer, sub.opts.scale, 0, &mut bbox)?;
+        let [x0, y0, x1, y1] = bbox?;
+        let margin = x0.min(y0).min(f64::from(out.0) - x1).min(f64::from(out.1) - y1);
+        Some(margin)
+    }
+
+    /// Cached mask coverage buffer for a GPU-rendered precomp layer: a white solid of `size`
+    /// pixels at `scale` masked by `layer`'s masks, whose alpha multiplies the GPU precomp frame.
+    pub fn precomp_mask_matte(&self, ctx: &EvalCtx, layer: &Layer, size: (u32, u32), scale: f64) -> Option<Arc<Buf>> {
+        let key = self.cache.and_then(|_| cache::mask_only_key(ctx, layer, size, scale, self.opts.draft, self.mb_on(ctx, layer)));
+        let key = self.mask_gate_key(ctx, layer, key);
+        if let Some((b, _)) = self.cached(key) {
+            return Some(b);
+        }
+        let (buf, files) = self.recorded(key, |r| {
+            let ctx = &r.with_reads(ctx);
+            let mut buf = Buf { img: Image::filled(size.0, size.1, [1.0, 1.0, 1.0, 1.0]), offset: [0.0; 2], scale };
+            let _ = masks::apply(ctx, layer, &mut buf, r.mask_blur(ctx, layer));
+            buf
+        });
+        Some(self.keep(key, Arc::new(buf), &files).0)
+    }
 }

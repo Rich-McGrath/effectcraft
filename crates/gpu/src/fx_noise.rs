@@ -115,11 +115,11 @@ pub(crate) fn apply(e: &mut Enc, id: &str, ctx: &EffectCtx, b: GBuf) -> Option<G
         "ec.blur.bilateral" => bilateral(e, ctx, b),
         "ec.blur.sharpen" => {
             let s = b.scale;
-            unsharp(e, b, ctx.params.f("amount") as f32 / 50.0, s, 0.0)
+            unsharp(e, b, ctx.params.f("amount") as f32 / 50.0, s, 0.0, !ctx.env.float_depth)
         }
         "ec.blur.unsharp" => {
             let s = (ctx.params.f("radius") * b.scale).max(0.1);
-            unsharp(e, b, ctx.params.f("amount") as f32 / 100.0, s, ctx.params.f("threshold") as f32)
+            unsharp(e, b, ctx.params.f("amount") as f32 / 100.0, s, ctx.params.f("threshold") as f32, !ctx.env.float_depth)
         }
         "ec.blur.compound" => compound_blur(e, ctx, b),
         "ec.blur.channel" => channel_blur(e, ctx, b),
@@ -400,9 +400,10 @@ fn smart_blur(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
 }
 
 /// misc::unsharp_core (Sharpen, Unsharp Mask).
-fn unsharp(e: &mut Enc, b: GBuf, amount: f32, sigma: f64, threshold: f32) -> Option<GBuf> {
+fn unsharp(e: &mut Enc, b: GBuf, amount: f32, sigma: f64, threshold: f32, clamp_alpha: bool) -> Option<GBuf> {
     let blurred = gaussian_blur(e, &b.img, sigma, sigma, true);
     let mut p = Params::default();
+    p.u[0][0] = clamp_alpha as u32;
     p.f[0] = [amount, threshold, 0.0, 0.0];
     let img = kernel(e, "fxn_unsharp", &p, &b.img, Some(&blurred), None);
     Some(GBuf { img, ..b })

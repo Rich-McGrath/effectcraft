@@ -484,7 +484,7 @@ fn gen_rem(x: f32, m: f32) -> f32 {
     return select(r, r + m, r < 0.0);
 }
 
-// u[0] = (mode, invert); f[0] = (0.5 − anchor x, 0.5 − anchor y, cell w, cell h);
+// u[0] = (mode, invert); f[0] = (−anchor x, −anchor y, cell w, cell h);
 // f[1] = (feather w, feather h, opacity, border); f[2] = colour.
 @compute @workgroup_size(16, 16)
 fn gen_grid(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -500,8 +500,8 @@ fn gen_grid(@builtin(global_invocation_id) gid: vec3<u32>) {
     let gy = gen_rem(f32(p.y) + P.f[0].y, h);
     let dx = min(gx, w - gx);
     let dy = min(gy, h - gy);
-    let cx = clamp((border / 2.0 - dx) / P.f[1].x + 0.5, 0.0, 1.0);
-    let cy = clamp((border / 2.0 - dy) / P.f[1].y + 0.5, 0.0, 1.0);
+    let cx = clamp((border / 2.0 - dx) / P.f[1].x, 0.0, 1.0);
+    let cy = clamp((border / 2.0 - dy) / P.f[1].y, 0.0, 1.0);
     var cov = 0.0;
     if (border > 0.0) {
         cov = max(cx, cy);

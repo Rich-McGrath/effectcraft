@@ -368,10 +368,12 @@ fn radial_shadow(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
         b.pad(e, (grow + soft * 1.5).ceil() as u32 + 1)?;
     }
     let l = b.to_px(lp0);
+    let glass = pr.e("render") == 1;
+    let influence = if glass { pr.f("colorInfluence") as f32 / 100.0 } else { 0.0 };
     let mut p = Params::default();
-    p.u[0][0] = (pr.e("render") == 1) as u32;
-    p.f[0] = [l.0 as f32, l.1 as f32, k as f32, pr.f("opacity") as f32 / 100.0 * color[3]];
-    p.f[1] = rgb(color, pr.f("colorInfluence") as f32 / 100.0);
+    p.u[0][0] = glass as u32;
+    p.f[0] = [l.0 as f32, l.1 as f32, k as f32, pr.f("opacity") as f32 / 100.0];
+    p.f[1] = rgb(color, influence);
     let mut sh = kernel(e, "ftr_rshadow", &p, &b.img, None, None);
     if soft > 0.0 {
         sh = gaussian_blur(e, &sh, soft * 0.5, soft * 0.5, false);

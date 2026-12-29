@@ -643,10 +643,6 @@ fn motion_tile(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
 }
 
 fn repetile(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
-    // Not on the GPU path: Blend Borders; the CPU effect renders it.
-    if ctx.params.f("blendBorders") > 0.0 {
-        return None;
-    }
     let s = b.scale;
     let (r, l, d, u) = (
         ctx.params.f("expandRight").max(0.0) * s,
@@ -661,6 +657,7 @@ fn repetile(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
     if w < 1.0 || h < 1.0 {
         return Some(b);
     }
+    let blend = (ctx.params.f("blendBorders") / 100.0).clamp(0.0, 1.0);
     // The same growth cut as the CPU effect, so both render one size.
     let [l, r, u, d] = effectcraft_effects::repetile_growth(w, h, s, [l, r, u, d]);
     let (nw, nh) = ((w + l + r).round().max(1.0) as u32, (h + u + d).round().max(1.0) as u32);
@@ -676,6 +673,7 @@ fn repetile(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
     let mut p = Params::default();
     p.u[0] = [nw, ctx.params.e("tiling"), 0, 0];
     p.f[0] = [x0 as f32, y0 as f32, w as f32, h as f32];
+    p.f[1] = [l as f32, u as f32, blend as f32, 0.0];
     let buf = e.data(&data);
     let out = e.scratch(nw, nh);
     e.pixels("fxs_repetile", &p, &b.img, None, &out, Some(&buf));
@@ -943,7 +941,7 @@ pub(crate) fn glow(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
     p.u[0][1] = (ctx.params.e("based") == 0) as u32;
     p.f[0][0] = intensity;
     let out = e.scratch(b.img.width, b.img.height);
-    if operation == 0 && glow_op != BlendMode::Add {
+    if operation == 1 && glow_op != BlendMode::Add {
         p.u[0][0] = ops::mode_id(glow_op);
         e.pixels("fxs_glow_op", &p, &b.img, Some(&blurred), &out, None);
     } else {
@@ -965,6 +963,10 @@ fn transform_matrix(pr: &effectcraft_effects::Params, b: &GBuf) -> Mat3 {
     effectcraft_effects::transform_matrix_px(pr, |p| b.to_px(p))
 }
 
+fn mat3_close(a: &Mat3, b: &Mat3) -> bool {
+    a.0.iter().zip(&b.0).all(|(ra, rb)| ra.iter().zip(rb).all(|(x, y)| (x - y).abs() <= 1e-6))
+}
+
 /// distort::transform's motion blur: the transform at Samples instants across the shutter,
 /// averaged.
 pub(crate) fn transform(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
@@ -983,26 +985,23 @@ pub(crate) fn transform(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBu
         let sides = effectcraft_effects::transform_grow(&ms, b.img.width, b.img.height);
         b.pad_sides(e, sides)?;
     }
+    let mats_ops: Vec<(Mat3, f32)> = samples.iter().map(|pr| (transform_matrix(pr, &b), pr.f("opacity") as f32 / 100.0)).collect();
+    let (m0, op0) = mats_ops[0];
+    let static_shutter = mats_ops.iter().all(|(m, op)| mat3_close(m, &m0) && (*op - op0).abs() <= 1e-6);
+    if static_shutter {
+        if mat3_close(&m0, &Mat3::IDENTITY) && (op0 - 1.0).abs() <= 1e-6 {
+            return Some(b);
+        }
+        let empty = e.zeros(b.img.width, b.img.height);
+        b.img = ops::warp(e, &empty, &b.img, &m0, ops::WarpOptions { sampling, mode: BlendMode::Normal, opacity: op0, seed: 0 }, None);
+        return Some(b);
+    }
     let (w, h) = (b.img.width, b.img.height);
-    let mut acc = e.image(w, h);
-    let mut count = 0u32;
-    for pr in &samples {
-        let op = pr.f("opacity") as f32 / 100.0;
-        let empty = e.image(w, h);
-        let one = ops::warp(e, &empty, &b.img, &transform_matrix(pr, &b), ops::WarpOptions { sampling, mode: BlendMode::Normal, opacity: op, seed: 0 }, None);
-        let sum = e.image(w, h);
-        e.pixels("fxs_add", &Params::default(), &acc, Some(&one), &sum, None);
-        acc = sum;
-        count += 1;
+    let weight = 1.0 / mats_ops.len() as f32;
+    let mut acc = e.zeros(w, h);
+    for (m, op) in &mats_ops {
+        acc = ops::warp(e, &acc, &b.img, m, ops::WarpOptions { sampling, mode: BlendMode::Normal, opacity: *op, seed: 0 }, Some(weight));
     }
-    if count == 0 {
-        // The CPU renders the frame sharp.
-        return None;
-    }
-    let mut p = Params::default();
-    p.f[0][0] = count as f32;
-    let out = e.scratch(w, h);
-    e.pixels("fxs_div", &p, &acc, None, &out, None);
-    b.img = out;
+    b.img = acc;
     Some(b)
 }

@@ -473,6 +473,15 @@ pub(crate) fn rows<T: bytemuck::Pod>(view: &[u8], row: usize, stride: usize, hei
     }
     let mut out: Vec<T> = Vec::new();
     out.try_reserve_exact(size).map_err(|e| format!("allocating GPU readback output: {e}"))?;
+    if stride == row {
+        let total = row.checked_mul(height).ok_or("GPU readback output size overflow")?;
+        let bytes = view.get(..total).ok_or("short GPU readback")?;
+        match bytemuck::try_cast_slice::<u8, T>(bytes) {
+            Ok(values) => out.extend_from_slice(values),
+            Err(_) => out.extend(bytes.chunks_exact(unit).map(bytemuck::pod_read_unaligned::<T>)),
+        }
+        return Ok(out);
+    }
     for y in 0..height {
         let start = y.checked_mul(stride).ok_or("GPU readback row overflow")?;
         let bytes = start.checked_add(row).and_then(|e| view.get(start..e)).ok_or("short GPU readback row")?;

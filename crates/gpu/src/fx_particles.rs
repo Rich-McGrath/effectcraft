@@ -26,7 +26,8 @@ use crate::effects::GBuf;
 use crate::fx_sim::{Items, piece_pass, sprite_layer, sprites};
 
 /// Compute entry points in `fx_particles.wgsl`.
-pub(crate) const KERNELS: &[&str] = &["fxp_raster", "fxp_under", "fxp_curl_pot", "fxp_curl_vel", "fxp_curl_view", "fxp_curl_flow"];
+pub(crate) const KERNELS: &[&str] =
+    &["fxp_raster", "fxp_under", "fxp_curl_pot", "fxp_curl_vel", "fxp_curl_view", "fxp_curl_flow", "fxp_ball_grid"];
 
 /// Effect ids implemented here.
 pub(crate) const IDS: &[&str] = effectcraft_effects::gpu_ids::PARTICLES;
@@ -41,6 +42,7 @@ pub(crate) fn apply(e: &mut Enc, id: &str, ctx: &EffectCtx, b: GBuf) -> Option<G
         },
         "ec.sim.particleplayground" => playground(e, ctx, b, &geo),
         "ec.noise.curlnoise" => curl_noise(e, ctx, b),
+        "ec.sim.ccballaction" if ball_grid_eligible(ctx) => ball_grid(e, ctx, b),
         _ => {
             // The plan reads the layer's pixels.
             let img = e.download(&b.img)?;
@@ -52,6 +54,38 @@ pub(crate) fn apply(e: &mut Enc, id: &str, ctx: &EffectCtx, b: GBuf) -> Option<G
             }
         }
     }
+}
+
+fn ball_grid_eligible(ctx: &EffectCtx) -> bool {
+    let pr = ctx.params;
+    let scatter = pr.f("scatter");
+    let rot = pr.f("rotation");
+    let twist = pr.f("twistAngle");
+    let displace = pr.f("displace");
+    let size = pr.f("ballSize") / 100.0;
+    scatter == 0.0 && rot == 0.0 && twist == 0.0 && displace == 0.0 && size.is_finite() && (0.0..=2.0).contains(&size)
+}
+
+fn ball_grid(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
+    let pr = ctx.params;
+    let grid_sp = pr.f("gridSpacing").round().max(1.0) as f32;
+    let spacing = 2.0 * grid_sp + 2.0;
+    let size = pr.f("ballSize") as f32 / 100.0;
+    let coloring = pr.values.get("coloring").map(|v| v.as_enum()).unwrap_or(1);
+    let shading = pr.values.get("shading").map(|v| v.as_f64()).unwrap_or(-75.0);
+    let (is_ball, shade) = if shading == 0.0 || !shading.is_finite() { (0u32, 0.0f32) } else { (1u32, (-shading.clamp(-100.0, 100.0) / 75.0) as f32) };
+    let (lw, lh) = (ctx.layer_size[0] as f32, ctx.layer_size[1] as f32);
+    let nx = (lw / spacing).ceil().max(1.0) as u32;
+    let ny = (lh / spacing).ceil().max(1.0) as u32;
+    let r0 = 0.5 * spacing * size * b.scale as f32;
+    let mut p = Params::default();
+    p.u[0] = [nx, ny, coloring, is_ball];
+    p.f[0] = [spacing, b.scale as f32, b.offset[0] as f32, b.offset[1] as f32];
+    p.f[1] = [r0, shade, 0.0, 0.0];
+    let out = e.scratch(b.img.width, b.img.height);
+    e.pixels("fxp_ball_grid", &p, &b.img, None, &out, None);
+    b.img = out;
+    Some(b)
 }
 
 // chunked raster

@@ -532,22 +532,22 @@ fn fg2_flare(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let px = textureLoad(src, p, 0);
+    if (px.w <= 0.0) {
+        textureStore(out, p, px);
+        return;
+    }
     let f = P.f[0].xy;
     let c = P.f[0].zw;
     let diag = P.f[1].x;
+    let span = P.f[3].w;
+    let is_105 = P.u[0].y == 2u;
+    let ghost_norm = select(diag, span, is_105);
     let dx = f32(p.x) + 0.5 - f.x;
     let dy = f32(p.y) + 0.5 - f.y;
-    let r = sqrt(dx * dx + dy * dy) / diag;
+    let dist = sqrt(dx * dx + dy * dy);
+    let r = dist / diag;
     let th = atan2(dy, dx);
-    let ck = r / P.f[1].y;
-    let core = 1.5 * exp(-(ck * ck)) + 0.25 * exp(-r / 0.12);
-    var streak = 0.0;
-    if (P.f[2].w > 0.0) {
-        streak = powz(abs(cos(P.f[1].z * 0.5 * (th - P.f[2].z))), 40.0) * exp(-r / P.f[2].w) * 0.35;
-    }
-    let hk = (r - P.f[1].w) / 0.012;
-    let halo = exp(-(hk * hk)) * 0.12;
-    var l = vec3<f32>(halo * 0.6, halo * 0.8, halo);
+    var l = vec3<f32>(0.0);
     for (var i = 0u; i < P.u[0].x; i++) {
         let at = i * 7u;
         let gt = data[at];
@@ -556,21 +556,65 @@ fn fg2_flare(@builtin(global_invocation_id) gid: vec3<u32>) {
         let gy = f.y + (c.y - f.y) * gt;
         let ex = f32(p.x) + 0.5 - gx;
         let ey = f32(p.y) + 0.5 - gy;
-        let d = sqrt(ex * ex + ey * ey) / diag;
+        let d = sqrt(ex * ex + ey * ey) / ghost_norm;
         var v: f32;
         if (data[at + 6u] != 0.0) {
             let q = (d - gr) / (gr * 0.12);
             v = exp(-(q * q));
+        } else if (is_105) {
+            let ew = select(max(gr * 0.25, 0.004), 0.015, gr > 0.1);
+            v = fg2_smoothstep(gr, gr - ew, d);
         } else {
             v = fg2_smoothstep(gr, gr * 0.8, d);
         }
         l += vec3<f32>(data[at + 2u], data[at + 3u], data[at + 4u]) * data[at + 5u] * v;
     }
-    let center = (core * P.f[3].xyz + streak * P.f[4].xyz) * vec3<f32>(1.0, 0.95, 0.85);
-    l = (center + l * P.f[3].xyz) * P.f[2].x;
-    let la = min(max(max(l.x, l.y), l.z), 1.0);
-    let k = clamp(la, 0.0, 1.0);
-    let o = vec4<f32>(px.xyz + l, clamp(px.w + k * (1.0 - px.w), 0.0, 1.0));
+    let bright = P.f[2].x;
+    if (is_105) {
+        let br = max(bright, 0.0);
+        if (br <= 0.0) {
+            l = vec3<f32>(0.0);
+        } else {
+            let vis = min(br / 0.05, 1.0);
+            let s0 = max(0.05949 * powz(br, 0.10000), 1e-5);
+            let s1 = max(0.11878 * powz(br, 2.50000), 1e-5);
+            let r2 = max(0.45699 * powz(br, 0.96235), 1e-5);
+            let a2 = 0.11277 * powz(br, 3.80632);
+            let u = dist / span;
+            let q0 = u / s0;
+            let hot = 0.36338 * vis * exp(-(q0 * q0));
+            let halo = 0.49471 * vis * exp(-u / s1);
+            let veil = a2 * powz(max(1.0 - u / r2, 0.0), 0.89976);
+            var streak = 0.0;
+            if (P.f[2].w > 0.0) {
+                streak = powz(abs(cos(P.f[1].z * 0.5 * (th - P.f[2].z))), 40.0) * exp(-u / (P.f[2].w * max(br, 0.1))) * 0.015 * min(br, 1.5);
+            }
+            let rad = vec3<f32>(
+                hot + halo + veil,
+                hot + halo * 1.12142 + veil * 0.99936,
+                hot + halo * 1.37048 + veil * 1.13412,
+            );
+            l = max(rad * P.f[3].xyz + streak * P.f[4].xyz + l * P.f[3].xyz * br, vec3<f32>(0.0));
+        }
+    } else {
+        let ck = r / P.f[1].y;
+        let core = 1.5 * exp(-(ck * ck)) + 0.25 * exp(-r / 0.12);
+        var streak = 0.0;
+        if (P.f[2].w > 0.0) {
+            streak = powz(abs(cos(P.f[1].z * 0.5 * (th - P.f[2].z))), 40.0) * exp(-r / P.f[2].w) * 0.35;
+        }
+        let hk = (r - P.f[1].w) / 0.012;
+        let halo = exp(-(hk * hk)) * 0.12;
+        let center = (core * P.f[3].xyz + streak * P.f[4].xyz) * vec3<f32>(1.0, 0.95, 0.85);
+        l = (center + (l + vec3<f32>(halo * 0.6, halo * 0.8, halo)) * P.f[3].xyz) * bright;
+    }
+    var o: vec4<f32>;
+    if (is_105) {
+        let s = clamp(px.xyz / px.w, vec3<f32>(0.0), vec3<f32>(1.0));
+        o = vec4<f32>(px.xyz + (vec3<f32>(1.0) - s) * l, px.w);
+    } else {
+        o = vec4<f32>(px.xyz + l, px.w);
+    }
     textureStore(out, p, o + (px - o) * P.f[2].y);
 }
 

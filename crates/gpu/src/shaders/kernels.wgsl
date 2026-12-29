@@ -9,9 +9,83 @@ fn out_dims() -> vec2<i32> {
 
 // ---------------------------------------------------------------- compositing
 
+fn sample_box_min(t: texture_2d<f32>, x: f32, y: f32, dx: f32, dy: f32) -> vec4<f32> {
+    var x_idx: array<i32, 6>;
+    var x_w: array<f32, 6>;
+    var nx: i32 = 0;
+    if (dx > 1.000001) {
+        let x0 = x - 0.5 * dx;
+        let x1 = x + 0.5 * dx;
+        let lo = i32(floor(x0));
+        let hi = i32(ceil(x1));
+        let inv = 1.0 / dx;
+        for (var ix = lo; ix < hi && nx < 6; ix++) {
+            let a = max(x0, f32(ix));
+            let b = min(x1, f32(ix + 1));
+            if (b > a) {
+                x_idx[nx] = ix;
+                x_w[nx] = (b - a) * inv;
+                nx += 1;
+            }
+        }
+    } else {
+        let fx = x - 0.5;
+        let x0 = floor(fx);
+        let tx = fx - x0;
+        x_idx[0] = i32(x0);
+        x_w[0] = 1.0 - tx;
+        x_idx[1] = i32(x0) + 1;
+        x_w[1] = tx;
+        nx = 2;
+    }
+    var y_idx: array<i32, 6>;
+    var y_w: array<f32, 6>;
+    var ny: i32 = 0;
+    if (dy > 1.000001) {
+        let y0 = y - 0.5 * dy;
+        let y1 = y + 0.5 * dy;
+        let lo = i32(floor(y0));
+        let hi = i32(ceil(y1));
+        let inv = 1.0 / dy;
+        for (var iy = lo; iy < hi && ny < 6; iy++) {
+            let a = max(y0, f32(iy));
+            let b = min(y1, f32(iy + 1));
+            if (b > a) {
+                y_idx[ny] = iy;
+                y_w[ny] = (b - a) * inv;
+                ny += 1;
+            }
+        }
+    } else {
+        let fy = y - 0.5;
+        let y0 = floor(fy);
+        let ty = fy - y0;
+        y_idx[0] = i32(y0);
+        y_w[0] = 1.0 - ty;
+        y_idx[1] = i32(y0) + 1;
+        y_w[1] = ty;
+        ny = 2;
+    }
+    var o = vec4<f32>(0.0);
+    var ws = 0.0;
+    for (var j = 0; j < ny; j++) {
+        let wy = y_w[j];
+        let iy = y_idx[j];
+        for (var i = 0; i < nx; i++) {
+            let w = x_w[i] * wy;
+            ws += w;
+            o += tex_get(t, x_idx[i], iy) * w;
+        }
+    }
+    if (ws > 0.0 && ws != 1.0) {
+        o = o / ws;
+    }
+    return o;
+}
+
 // Warp `src` by the inverse matrix (output pixel → source pixel) and blend over `aux`
 // (raster::composite_warp / accumulate_warp).
-// u[0] = (mode, sampling, seed, flags: 1 accumulate, 2 clear outside bounds)
+// u[0] = (mode, sampling (3 = axis-aligned box minification), seed, flags: 1 accumulate, 2 clear outside bounds)
 // f[0..3] = inverse rows; f[3] = (opacity, weight, levels, 1/levels); f[4] = bounds (x0, y0, x1, y1)
 @compute @workgroup_size(16, 16)
 fn warp_blend(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -48,14 +122,21 @@ fn warp_blend(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let sz = vec2<f32>(textureDimensions(src));
     let stencil = is_stencil(mode);
-    if (px < -1.0 || py < -1.0 || px > sz.x + 1.0 || py > sz.y + 1.0) {
+    let mx = select(1.0, 0.5 * abs(r0.x) + 1.0, sampling == 3u);
+    let my = select(1.0, 0.5 * abs(r1.y) + 1.0, sampling == 3u);
+    if (px < -mx || py < -my || px > sz.x + mx || py > sz.y + my) {
         if (stencil && (flags & 1u) == 0u) {
             d = blend_pixel(mode, d, vec4<f32>(0.0), 0.5);
         }
         store_warp(vec2<i32>(x, y), d);
         return;
     }
-    var s = sample(src, sampling, px, py);
+    var s: vec4<f32>;
+    if (sampling == 3u) {
+        s = sample_box_min(src, px, py, abs(r0.x), abs(r1.y));
+    } else {
+        s = sample(src, sampling, px, py);
+    }
     if ((flags & 1u) != 0u) {
         // A plain weighted sum, colour at zero alpha included (averaging sub-samples must not
         // drop it).
@@ -241,6 +322,19 @@ fn channel_mix(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(out, p, c + (v - c) * op);
 }
 
+// Linear blend between `src` and `aux`: src + (aux - src) * f[0].x (fractional box blur).
+@compute @workgroup_size(16, 16)
+fn lerp_img(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dims = out_dims();
+    let p = vec2<i32>(gid.xy);
+    if (p.x >= dims.x || p.y >= dims.y) {
+        return;
+    }
+    let a = textureLoad(src, p, 0);
+    let b = textureLoad(aux, p, 0);
+    textureStore(out, p, a + (b - a) * P.f[0].x);
+}
+
 // 8/16 bpc: clamp premultiplied pixels to 0..1 (colour ≤ alpha) and round. f[0].x = levels.
 @compute @workgroup_size(16, 16)
 fn quantize(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -350,6 +444,7 @@ fn box_pass(gid: vec3<u32>, horizontal: bool) {
     let r = i32(P.u[0].x);
     let repeat = P.u[0].y != 0u;
     let block = i32(P.u[0].z);
+    let frac = P.f[0].x;
     var lines = dims.x;
     var n = dims.y;
     if (horizontal) {
@@ -361,7 +456,7 @@ fn box_pass(gid: vec3<u32>, horizontal: bool) {
     if (line >= lines || b0 >= n) {
         return;
     }
-    let norm = 1.0 / f32(2 * r + 1);
+    let norm = 1.0 / (f32(2 * r + 1) + 2.0 * frac);
     var acc = vec4<f32>(0.0);
     // The starting window, as the CPU sums it: the pixels inside the line once each, and the
     // repeated edge pixels counted rather than visited (a radius far past the line, such as
@@ -384,10 +479,14 @@ fn box_pass(gid: vec3<u32>, horizontal: bool) {
     }
     let b1 = min(b0 + block, n);
     for (var i = b0; i < b1; i++) {
+        var sum = acc;
+        if (frac > 0.0) {
+            sum += (line_get(horizontal, line, i - r - 1, n, repeat) + line_get(horizontal, line, i + r + 1, n, repeat)) * frac;
+        }
         if (horizontal) {
-            textureStore(out, vec2<i32>(i, line), acc * norm);
+            textureStore(out, vec2<i32>(i, line), sum * norm);
         } else {
-            textureStore(out, vec2<i32>(line, i), acc * norm);
+            textureStore(out, vec2<i32>(line, i), sum * norm);
         }
         let add = line_get(horizontal, line, i + r + 1, n, repeat);
         let sub = line_get(horizontal, line, i - r, n, repeat);
@@ -395,7 +494,7 @@ fn box_pass(gid: vec3<u32>, horizontal: bool) {
     }
 }
 
-// u[0] = (radius, repeat edges, block); dispatched over (line, block).
+// u[0] = (radius, repeat edges, block); f[0].x = frac; dispatched over (line, block).
 @compute @workgroup_size(64, 1)
 fn box_h(@builtin(global_invocation_id) gid: vec3<u32>) {
     box_pass(gid, true);
@@ -404,6 +503,50 @@ fn box_h(@builtin(global_invocation_id) gid: vec3<u32>) {
 @compute @workgroup_size(64, 1)
 fn box_v(@builtin(global_invocation_id) gid: vec3<u32>) {
     box_pass(gid, false);
+}
+
+// 2D parallel direct-tap box pass for small radii (r <= 12): keeps all SMs busy instead of
+// serializing a whole row/column per thread. u[0] = (radius, repeat edges, 0, 0); f[0].x = frac.
+@compute @workgroup_size(16, 16)
+fn box_h_small(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dims = out_dims();
+    let p = vec2<i32>(gid.xy);
+    if (p.x >= dims.x || p.y >= dims.y) {
+        return;
+    }
+    let r = i32(P.u[0].x);
+    let repeat = P.u[0].y != 0u;
+    let frac = P.f[0].x;
+    let norm = 1.0 / (f32(2 * r + 1) + 2.0 * frac);
+    var acc = vec4<f32>(0.0);
+    for (var k = -r; k <= r; k++) {
+        acc += line_get(true, p.y, p.x + k, dims.x, repeat);
+    }
+    if (frac > 0.0) {
+        acc += (line_get(true, p.y, p.x - r - 1, dims.x, repeat) + line_get(true, p.y, p.x + r + 1, dims.x, repeat)) * frac;
+    }
+    textureStore(out, p, acc * norm);
+}
+
+@compute @workgroup_size(16, 16)
+fn box_v_small(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dims = out_dims();
+    let p = vec2<i32>(gid.xy);
+    if (p.x >= dims.x || p.y >= dims.y) {
+        return;
+    }
+    let r = i32(P.u[0].x);
+    let repeat = P.u[0].y != 0u;
+    let frac = P.f[0].x;
+    let norm = 1.0 / (f32(2 * r + 1) + 2.0 * frac);
+    var acc = vec4<f32>(0.0);
+    for (var k = -r; k <= r; k++) {
+        acc += line_get(false, p.x, p.y + k, dims.y, repeat);
+    }
+    if (frac > 0.0) {
+        acc += (line_get(false, p.x, p.y - r - 1, dims.y, repeat) + line_get(false, p.x, p.y + r + 1, dims.y, repeat)) * frac;
+    }
+    textureStore(out, p, acc * norm);
 }
 
 // Directional blur (raster::directional_blur). f[0] = (dx, dy, length, samples).
@@ -510,7 +653,7 @@ fn glow_combine(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (P.u[0].x == 2u) {
         o = g;
-    } else if (P.u[0].x == 1u) {
+    } else if (P.u[0].x == 0u) {
         let k = 1.0 - o.w;
         o = o + g * k;
     } else {
@@ -919,7 +1062,7 @@ fn pointwise(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 var o = array<f32, 3>(0.0, 0.0, 0.0);
                 for (var i = 0; i < 3; i++) {
-                    o[i] = curve_eval(P.f[0][i + 1], curve_eval(P.f[0].x, c[i]));
+                    o[i] = curve_eval(P.f[0].x, curve_eval(P.f[0][i + 1], c[i]));
                 }
                 let na = clamp(curve_eval(P.f[1].x, aa), 0.0, 1.0);
                 px = vec4<f32>(vec3<f32>(o[0], o[1], o[2]) * na, na);

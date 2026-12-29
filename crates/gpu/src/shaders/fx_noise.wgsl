@@ -225,11 +225,17 @@ fn fxn_unsharp(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var o = textureLoad(src, p, 0);
     let bl = textureLoad(aux, p, 0);
+    let clamp_a = P.u[0].x != 0u;
+    let hi = max(o.w, 0.0);
     var ch = array<f32, 3>(o.x, o.y, o.z);
     for (var c = 0; c < 3; c++) {
         let d = ch[c] - bl[c];
         if (abs(d) * 255.0 >= P.f[0].y) {
-            ch[c] = max(ch[c] + d * P.f[0].x, 0.0);
+            var v = max(ch[c] + d * P.f[0].x, 0.0);
+            if (clamp_a) {
+                v = min(v, hi);
+            }
+            ch[c] = v;
         }
     }
     textureStore(out, p, vec4<f32>(ch[0], ch[1], ch[2], o.w));

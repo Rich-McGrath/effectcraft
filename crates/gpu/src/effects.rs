@@ -42,6 +42,7 @@ const MODULES: &[(&[&str], FxApply)] = &[
 ];
 
 /// A layer buffer on the GPU (see [`Buf`]).
+#[derive(Clone)]
 pub(crate) struct GBuf {
     pub img: GpuImage,
     pub offset: [f64; 2],
@@ -300,9 +301,28 @@ pub(crate) fn run_no_aux(e: &mut Enc, entry: &str, p: &Params, mut b: GBuf, data
 
 /// Horizontal passes with radii `rx`, then vertical passes with radii `ry` (raster::blur).
 pub(crate) fn box_passes(e: &mut Enc, img: &GpuImage, rx: &[usize], ry: &[usize], repeat: bool) -> GpuImage {
+    let rx_f: Vec<(usize, f32)> = rx.iter().map(|&r| (r, 0.0)).collect();
+    let ry_f: Vec<(usize, f32)> = ry.iter().map(|&r| (r, 0.0)).collect();
+    box_passes_frac(e, img, &rx_f, &ry_f, repeat)
+}
+
+fn box_passes_frac(e: &mut Enc, img: &GpuImage, rx: &[(usize, f32)], ry: &[(usize, f32)], repeat: bool) -> GpuImage {
     let mut cur = img.clone();
-    let passes = rx.iter().map(|&r| (false, r)).chain(ry.iter().map(|&r| (true, r))).filter(|p| p.1 > 0);
-    for (vertical, r) in passes {
+    let passes = rx
+        .iter()
+        .map(|&(r, f)| (false, r, f))
+        .chain(ry.iter().map(|&(r, f)| (true, r, f)))
+        .filter(|&(_, r, f)| r > 0 || f > 0.0);
+    for (vertical, r, frac) in passes {
+        let out = e.scratch(cur.width, cur.height);
+        if r <= 12 {
+            let mut p = Params::default();
+            p.u[0] = [r as u32, repeat as u32, 0, 0];
+            p.f[0][0] = frac;
+            e.pixels(if vertical { "box_v_small" } else { "box_h_small" }, &p, &cur, None, &out, None);
+            cur = out;
+            continue;
+        }
         // Vertical sums restart every `block` rows as the CPU's do; a row is one running sum, as
         // on the CPU (restarting it rounds differently). A radius that reaches past the whole
         // column without Repeat Edge Pixels starts every block from the same sum, the column's,
@@ -319,7 +339,7 @@ pub(crate) fn box_passes(e: &mut Enc, img: &GpuImage, rx: &[usize], ry: &[usize]
         let (lines, n) = if vertical { (cur.width, cur.height) } else { (cur.height, cur.width) };
         let mut p = Params::default();
         p.u[0] = [r as u32, repeat as u32, block, 0];
-        let out = e.scratch(cur.width, cur.height);
+        p.f[0][0] = frac;
         e.dispatch(
             if vertical { "box_v" } else { "box_h" },
             &p,
@@ -404,24 +424,26 @@ fn gaussian(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
 
 fn box_blur(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
     let radius = (ctx.params.f("radius") * b.scale).max(0.0);
-    // Fractional radii blend two integer radii on the CPU (#1939).
-    if radius - radius.floor() >= 1e-4 {
-        return None;
-    }
     let r = radius.floor() as usize;
-    if r == 0 {
+    let frac = (radius - r as f64) as f32;
+    let frac = if frac < 1e-4 { 0.0 } else { frac };
+    if r == 0 && frac == 0.0 {
         return Some(b);
     }
     let it = ctx.params.f("iterations").round().clamp(1.0, 50.0) as usize;
     let (kx, ky) = dims_xy(ctx.params.e("dimensions"));
     let repeat = ctx.params.b("repeatEdge");
     if !repeat && !ctx.adjustment {
-        b.pad(e, (r * it) as u32 + 1)?;
+        let reach = if frac > 0.0 { r + 1 } else { r };
+        b.pad(e, (reach * it) as u32 + 1)?;
     } else if repeat && !ctx.adjustment {
         // The edge it repeats is the layer's, not the painted content's (#1205).
         b.cover(e, ctx.layer_size)?;
     }
-    b.img = box_passes(e, &b.img, &vec![r * kx as usize; it], &vec![r * ky as usize; it], repeat || ctx.adjustment);
+    let edge = repeat || ctx.adjustment;
+    let rx = if kx > 0.0 { vec![(r, frac); it] } else { vec![] };
+    let ry = if ky > 0.0 { vec![(r, frac); it] } else { vec![] };
+    b.img = box_passes_frac(e, &b.img, &rx, &ry, edge);
     Some(b)
 }
 
@@ -499,7 +521,8 @@ fn drop_shadow(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
     let mut sh = e.image(b.img.width, b.img.height);
     e.pixels("shadow_make", &p, &b.img, None, &sh, None);
     if soft > 0.0 {
-        sh = gaussian_blur(e, &sh, soft / 2.0, soft / 2.0, false);
+        let sigma = effectcraft_effects::drop_shadow_sigma(soft);
+        sh = gaussian_blur(e, &sh, sigma, sigma, false);
     }
     if !only {
         let out = e.scratch(b.img.width, b.img.height);
@@ -523,8 +546,12 @@ fn transform(e: &mut Enc, ctx: &EffectCtx, mut b: GBuf) -> Option<GBuf> {
         b.pad_sides(e, sides)?;
     }
     let m = effectcraft_effects::transform_matrix_px(ctx.params, |p| b.to_px(p));
+    let is_identity = m.0.iter().zip(&effectcraft_geom::Mat3::IDENTITY.0).all(|(ra, rb)| ra.iter().zip(rb).all(|(x, y)| (x - y).abs() <= 1e-6));
+    if is_identity && (opacity - 1.0).abs() <= 1e-6 {
+        return Some(b);
+    }
     let sampling = if ctx.params.e("sampling") == 1 { Sampling::Bicubic } else { Sampling::Bilinear };
-    let empty = e.image(b.img.width, b.img.height);
+    let empty = e.zeros(b.img.width, b.img.height);
     b.img = ops::warp(e, &empty, &b.img, &m, ops::WarpOptions { sampling, mode: effectcraft_color::BlendMode::Normal, opacity, seed: 0 }, None);
     Some(b)
 }
@@ -650,7 +677,12 @@ fn pointwise(e: &mut Enc, id: &str, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
             p.f[0] = [s.0 as f32, s.1 as f32, en.0 as f32, en.1 as f32];
             p.f[1] = rgb(ctx.params.color("startColor"));
             p.f[2] = rgb(ctx.params.color("endColor"));
-            p.f[3] = [len2 as f32, f("scatter") as f32 / 512.0, f("blend") as f32 / 100.0, 0.0];
+            p.f[3] = [
+                len2 as f32,
+                (f("scatter") * b.scale) as f32 / (3.3 * len2.sqrt().max(1.0) as f32),
+                f("blend") as f32 / 100.0,
+                0.0,
+            ];
         }
         "ec.noise.fractal" => {
             // The shader covers Soft Linear noise, the Basic / Turbulent Smooth / Turbulent Basic

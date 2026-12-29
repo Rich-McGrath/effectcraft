@@ -348,7 +348,7 @@ fn grid(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
     let fh = (ctx.params.f("feather/featherHeight") * b.scale).max(1.0);
     let mut p = Params::default();
     p.u[0] = [gen_mode(ctx.params.e("blendingMode")), ctx.params.b("invertGrid") as u32, 0, 0];
-    p.f[0] = [(0.5 - anchor.0) as f32, (0.5 - anchor.1) as f32, w as f32, h as f32];
+    p.f[0] = [(-anchor.0) as f32, (-anchor.1) as f32, w as f32, h as f32];
     p.f[1] = [fw as f32, fh as f32, ctx.params.f("opacity") as f32 / 100.0, border as f32];
     p.f[2] = ctx.params.color("color");
     run(e, "gen_grid", &p, b, None, None)

@@ -412,17 +412,20 @@ fn lens_flare(e: &mut Enc, ctx: &EffectCtx, b: GBuf) -> Option<GBuf> {
     let diag = (w * w + h * h).sqrt().max(1.0);
     let (core_k, rays, halo_r) = match lens {
         1 => (0.035, 6.0, 0.18),
-        2 => (0.02, 12.0, 0.3),
+        2 => (0.036, 12.0, 0.094),
         _ => (0.03, 8.0, 0.25),
     };
+    let bright = (pr.f("flareBrightness") / 100.0) as f32;
+    let span = w.max(h).max(1.0) as f32;
     let ghosts = effectcraft_effects::flare_ghosts(lens);
     let data: Vec<f32> = ghosts.iter().flat_map(|g| [g.t as f32, g.r as f32, g.c[0], g.c[1], g.c[2], g.k, g.ring as u32 as f32]).collect();
     let mut p = Params::default();
     p.u[0][0] = ghosts.len() as u32;
+    p.u[0][1] = lens;
     p.f[0] = [f.0 as f32, f.1 as f32, c.0 as f32, c.1 as f32];
     p.f[1] = [diag as f32, core_k, rays, halo_r];
-    p.f[2] = [(pr.f("flareBrightness") / 100.0) as f32, (pr.f("blendWithOriginal") / 100.0) as f32, rotation as f32, length as f32];
-    p.f[3] = rgb(flare_color);
+    p.f[2] = [bright, (pr.f("blendWithOriginal") / 100.0) as f32, rotation as f32, length as f32];
+    p.f[3] = [flare_color[0], flare_color[1], flare_color[2], span];
     p.f[4] = rgb(spike_color);
     let buf = e.data(&data);
     run(e, "fg2_flare", &p, b, None, Some(&buf))

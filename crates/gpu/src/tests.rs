@@ -2300,7 +2300,7 @@ fn isolated_histogram_fallback_reads_input_only_once() {
     let mut layer = scene.footage(70, 44);
     layer.preserve_transparency = true;
     scene.effect(&mut layer, "ec.color.autolevels", &[]);
-    scene.effect(&mut layer, "ec.blur.fastbox", &[("radius", n(1.5))]);
+    scene.effect(&mut layer, "ec.stylize.ccrepetile", &[("blendBorders", n(10.0))]);
     scene.push(layer);
     let before = g.ctx.transfer_stats();
     check("isolated histogram fallback", compare_at(&scene, opts(), Tick::ZERO), 0.0);

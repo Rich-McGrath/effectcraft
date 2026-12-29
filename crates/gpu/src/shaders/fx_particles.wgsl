@@ -253,3 +253,93 @@ fn fxp_curl_flow(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     textureStore(out, p, sample_bilinear_clamped(src, sx, sy));
 }
+
+// Direct GPU grid evaluation for CC Ball Action when scatter/rotation/twist/displace are zero:
+// exact match to sim2::pixels::ball_action_plan without downloading the layer to the CPU.
+// u[0] = (nx, ny, coloring, is_ball)
+// f[0] = (spacing, scale, off_x, off_y)
+// f[1] = (r0, shade, 0, 0)
+@compute @workgroup_size(16, 16)
+fn fxp_ball_grid(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dims = out_dims();
+    let p = vec2<i32>(gid.xy);
+    if (p.x >= dims.x || p.y >= dims.y) {
+        return;
+    }
+    let nx = i32(P.u[0].x);
+    let ny = i32(P.u[0].y);
+    let coloring = P.u[0].z;
+    let is_ball = P.u[0].w != 0u;
+    let spacing = P.f[0].x;
+    let scale = P.f[0].y;
+    let off_x = P.f[0].z;
+    let off_y = P.f[0].w;
+    let r0 = P.f[1].x;
+    let shade = P.f[1].y;
+    if (r0 <= 0.0) {
+        textureStore(out, p, vec4<f32>(0.0));
+        return;
+    }
+    let pitch_px = spacing * scale;
+    var r = r0;
+    var fade = 1.0;
+    if (r0 < 0.5) {
+        r = 0.5;
+        fade = r0 / 0.5;
+    }
+    let base_x = (spacing * 0.5 + 0.5) * scale + off_x;
+    let base_y = (spacing * 0.5 + 0.5) * scale + off_y;
+    let px = f32(p.x) + 0.5;
+    let py = f32(p.y) + 0.5;
+    let reach = r + 0.5;
+    let ix0 = max(0, i32(floor((px - reach - base_x) / pitch_px)));
+    let ix1 = min(nx - 1, i32(ceil((px + reach - base_x) / pitch_px)));
+    let iy0 = max(0, i32(floor((py - reach - base_y) / pitch_px)));
+    let iy1 = min(ny - 1, i32(ceil((py + reach - base_y) / pitch_px)));
+    var acc = vec4<f32>(0.0);
+    for (var iy = iy0; iy <= iy1; iy++) {
+        let by = f32(iy) * pitch_px + base_y;
+        let dy = py - by;
+        for (var ix = ix0; ix <= ix1; ix++) {
+            let bx = f32(ix) * pitch_px + base_x;
+            let dx = px - bx;
+            let dist = sqrt(dx * dx + dy * dy);
+            let cv = select(fxm_aa(r - dist), clamp(r - dist + 0.25, 0.0, 1.0), is_ball);
+            if (cv <= 0.0) {
+                continue;
+            }
+            var c: vec4<f32>;
+            if (coloring == 0u) {
+                c = fxm_unpremul(tex_get(src, i32(floor(bx)), i32(floor(by))));
+            } else if (coloring == 2u) {
+                var sum = vec4<f32>(0.0);
+                for (var jj = 0; jj < 4; jj++) {
+                    let oy = (f32(jj) + 0.5) / 4.0 - 0.5;
+                    for (var ii = 0; ii < 4; ii++) {
+                        let ox = (f32(ii) + 0.5) / 4.0 - 0.5;
+                        sum += sample_bilinear(src, bx + ox * pitch_px, by + oy * pitch_px);
+                    }
+                }
+                c = fxm_unpremul(sum * (1.0 / 16.0));
+            } else {
+                c = fxm_unpremul(sample_bilinear(src, bx, by));
+            }
+            if (c.w <= 1e-5) {
+                continue;
+            }
+            var rgb = c.xyz;
+            if (is_ball) {
+                let u = min(dist / r, 1.0);
+                let k = max(1.0 + shade * 0.375 * u * u, 0.0);
+                rgb = rgb * k;
+            }
+            let a = cv * c.w * fade;
+            if (a <= 1e-6) {
+                continue;
+            }
+            let s = vec4<f32>(rgb * a, a);
+            acc = s + acc * (1.0 - s.w);
+        }
+    }
+    textureStore(out, p, acc);
+}

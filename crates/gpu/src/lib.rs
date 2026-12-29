@@ -86,6 +86,7 @@ mod memcap;
 mod ops;
 mod particles;
 mod readback;
+mod styles;
 mod upload;
 mod walk;
 mod yuv;
@@ -147,6 +148,15 @@ pub struct DisplayFrame {
     pub height: u32,
 }
 
+/// A rendered frame left on the GPU in premultiplied linear `wgpu::TextureFormat::Rgba16Float`
+/// for zero-readback composition inside an external NLE GPU compositor.
+#[derive(Clone, Debug)]
+pub struct LinearFrame {
+    pub texture: wgpu::Texture,
+    pub width: u32,
+    pub height: u32,
+}
+
 impl Gpu {
     /// On a device of its own (CLI, tests, benchmarks); `None` without a usable adapter.
     #[cfg(not(target_arch = "wasm32"))]
@@ -163,6 +173,21 @@ impl Gpu {
     /// On an existing device (the desktop app shares egui-wgpu's).
     pub fn new(adapter: &wgpu::Adapter, device: wgpu::Device, queue: wgpu::Queue) -> Result<Gpu, String> {
         GpuContext::new(adapter, device, queue).map(Gpu::from_context)
+    }
+
+    /// On an existing shared device, synchronizing `device.poll` calls with the host via `poll_lock`.
+    pub fn new_shared(
+        adapter: &wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        poll_lock: Arc<std::sync::Mutex<()>>,
+    ) -> Result<Gpu, String> {
+        GpuContext::new_with_poll_lock(adapter, device, queue, poll_lock).map(Gpu::from_context)
+    }
+
+    /// Shared `device.poll` mutex for hosts coordinating polls on the same `wgpu::Device`.
+    pub fn poll_lock(&self) -> Arc<std::sync::Mutex<()>> {
+        self.ctx.poll_lock()
     }
 
     pub fn from_context(ctx: GpuContext) -> Gpu {
@@ -231,13 +256,29 @@ impl Gpu {
         }
         self.ctx.check_health().map_err(|e| log::error!("gpu display: {e}")).ok()?;
         let mut e = Enc::new(&self.ctx);
-        let img = walk::render(&mut e, r, comp, t)?;
+        let img = r.with_frame_expr_memo(|mr| walk::render(&mut e, mr, comp, t))?;
         let texture = e.display(&img);
         e.submit();
         // Reject failures observed during rendering/submission before publishing the frame.
         // A later device fault still requires the presentation host's lifecycle handling.
         self.ctx.check_health().map_err(|e| log::error!("gpu display: {e}")).ok()?;
         Some(DisplayFrame { texture, width: img.width, height: img.height })
+    }
+
+    /// Render a top-level comp frame and leave it on the GPU as a premultiplied linear
+    /// `Rgba16Float` texture (zero CPU readback on pure-GPU comps).
+    pub fn render_linear(&self, r: &Renderer, comp: ItemId, t: Tick) -> Option<LinearFrame> {
+        if r.opts.roi.is_some() || r.is_cancelled() {
+            return None;
+        }
+        self.ctx.check_health().map_err(|e| log::error!("gpu linear: {e}")).ok()?;
+        let mut e = Enc::new(&self.ctx);
+        let img = r.with_frame_expr_memo(|mr| walk::render(&mut e, mr, comp, t))?;
+        let srgb_to_linear = !(r.project.settings.linearize && r.output_pipe().output().is_none());
+        let texture = e.linear_f16(&img, srgb_to_linear)?;
+        e.submit();
+        self.ctx.check_health().map_err(|e| log::error!("gpu linear: {e}")).ok()?;
+        Some(LinearFrame { texture, width: img.width, height: img.height })
     }
 
     /// Read a display frame back as premultiplied RGBA8 (Info panel sampling, eyedroppers).
