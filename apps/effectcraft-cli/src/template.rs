@@ -102,7 +102,7 @@ pub(super) fn prepare(s: &mut Session, args: &Args) -> Result<(), Failure> {
     let Some(path) = args.opt("--template") else { return Ok(()) };
     let values = values(args)?;
     if crate::mogrt::accepts(path) {
-        return crate::mogrt::prepare(s, &values);
+        return crate::mogrt::prepare(s, path, &values);
     }
     if !values.is_empty() {
         preflight(s, path, &values)?;

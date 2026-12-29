@@ -155,10 +155,10 @@ craft-window = { git = "https://github.com/storytold/craft-libs", rev = "a754ce6
 craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
 craft-control = { git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
 # `default_fonts` and `monochrome_emoji_fonts` are explicit: the app's `FontDefinitions::default()`
-# and its `âœ”`/`â–£` chrome glyphs need both, and kittest's own dev-dependencies do not propagate.
+# and its `✔`/`▣` chrome glyphs need both, and kittest's own dev-dependencies do not propagate.
 egui = { version = "0.37", default-features = false, features = ["default_fonts", "monochrome_emoji_fonts"] }
 eframe = { version = "0.37", default-features = false }
-# Resizable table columns (About â–¸ Contributors / Models); no image loaders.
+# Resizable table columns (About ▸ Contributors / Models); no image loaders.
 egui_extras = { version = "0.37", default-features = false }
 egui_kittest = "0.37"
 rfd = "0.17"

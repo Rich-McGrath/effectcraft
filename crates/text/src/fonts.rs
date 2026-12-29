@@ -86,13 +86,18 @@ impl DirectorySource {
                 dirs.push(h.join("Library/Fonts"));
             }
         } else if cfg!(windows) {
-            if let Some(root) = std::env::var_os("APPDATA") {
-                dirs.push(PathBuf::from(root).join("Adobe/CoreSync/plugins/livetype/w"));
-            }
             let win = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
             dirs.push(win.join("Fonts"));
             if let Some(l) = std::env::var_os("LOCALAPPDATA") {
                 dirs.push(PathBuf::from(l).join("Microsoft\\Windows\\Fonts"));
+            }
+            // Adobe Fonts CoreSync cache is opt-in and searched after system fonts (both `r` and `w`).
+            if std::env::var_os("EFFECTCRAFT_ADOBE_FONTS").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                && let Some(root) = std::env::var_os("APPDATA")
+            {
+                let base = PathBuf::from(root).join("Adobe/CoreSync/plugins/livetype");
+                dirs.push(base.join("r"));
+                dirs.push(base.join("w"));
             }
         }
         // Linux/BSD: the usual folders, the XDG data folders, a Flatpak sandbox's host font
@@ -110,10 +115,10 @@ fn extra_dirs(var: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
     var.map(|v| std::env::split_paths(v).filter(|p| !p.as_os_str().is_empty()).collect()).unwrap_or_default()
 }
 
-// CoreSync's Windows cache can contain extensionless SFNT files. Only
-// normal faces accepted by the same parser as system fonts are offered.
+// CoreSync's Windows cache can contain extensionless SFNT files under `livetype/r` or `livetype/w`.
+// Only normal faces accepted by the same parser as system fonts are offered.
 fn is_sync_face(p: &std::path::Path) -> bool {
-    p.parent().is_some_and(|d| d.ends_with("Adobe/CoreSync/plugins/livetype/w"))
+    p.parent().is_some_and(|d| d.ends_with("Adobe/CoreSync/plugins/livetype/w") || d.ends_with("Adobe/CoreSync/plugins/livetype/r"))
         && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
 }
 
@@ -535,27 +540,68 @@ pub fn system_scanned() -> bool {
     db().read().unwrap_or_else(std::sync::PoisonError::into_inner).scanned
 }
 
-/// Package-local faces. Call scope on each worker doing text layout.
+/// Package-local faces, safely shared across worker threads via explicit `EvalCtx::fonts` or
+/// scoped on the current thread via [`PrivateFonts::scope`].
 /// The owner supplies only faces cleared for embedding by its package reader.
-#[derive(Clone, Default)]
-pub struct PrivateFonts(Arc<Vec<Arc<Face>>>);
+#[derive(Clone)]
+pub struct PrivateFonts(Arc<PrivateFontsInner>);
+
+struct PrivateFontsInner {
+    id: u64,
+    faces: Vec<Arc<Face>>,
+}
+
+impl Default for PrivateFonts {
+    fn default() -> Self {
+        Self(Arc::new(PrivateFontsInner { id: 0, faces: Vec::new() }))
+    }
+}
 
 thread_local! {
     static ACTIVE:std::cell::RefCell<Option<PrivateFonts>>=const{std::cell::RefCell::new(None)};
 }
+
+fn private_face_registry() -> &'static RwLock<std::collections::HashMap<FaceId, std::sync::Weak<Face>>> {
+    static REG: OnceLock<RwLock<std::collections::HashMap<FaceId, std::sync::Weak<Face>>>> = OnceLock::new();
+    REG.get_or_init(Default::default)
+}
+
 impl PrivateFonts {
     pub fn new(data: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX / 2);
+        static NEXT_FACE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX / 2);
+        static NEXT_SCOPE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let mut faces = Vec::new();
         for bytes in data {
             let bytes = Arc::new(bytes);
             for n in read_faces_bytes(&bytes) {
-                let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let id = NEXT_FACE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let info = info_from(n, FaceData::Shared(bytes.clone()), "package");
                 faces.push(Arc::new(Face { id, info, bytes: OnceLock::new(), file_meta: OnceLock::new(), shaper: OnceLock::new() }));
             }
         }
-        Self(Arc::new(faces))
+        let id = if faces.is_empty() { 0 } else { NEXT_SCOPE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
+        if !faces.is_empty() {
+            let mut reg = private_face_registry().write().unwrap_or_else(std::sync::PoisonError::into_inner);
+            reg.retain(|_, w| w.strong_count() > 0);
+            for f in &faces {
+                reg.insert(f.id, Arc::downgrade(f));
+            }
+        }
+        Self(Arc::new(PrivateFontsInner { id, faces }))
+    }
+    /// Unique identifier for this font scope (`0` when empty), safe to mix into cache keys.
+    pub fn id(&self) -> u64 {
+        self.0.id
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.faces.is_empty()
+    }
+    /// Resolve a family/style or PostScript/full name within this private font set only.
+    pub fn resolve(&self, family: &str, style: &str) -> Option<Resolved> {
+        if self.0.faces.is_empty() {
+            return None;
+        }
+        resolve_family(&self.0.faces, family, style).or_else(|| resolve_by_name_in(&self.0.faces, family))
     }
     /// Restores the previous scope even during unwinding.
     pub fn scope<R>(&self, f: impl FnOnce() -> R) -> R {
@@ -570,16 +616,24 @@ impl PrivateFonts {
     }
 }
 
+/// Active thread-local private-font scope identifier, if any.
+pub fn active_scope_id() -> Option<u64> {
+    ACTIVE.with_borrow(|s| s.as_ref().map(|p| p.id()).filter(|&id| id != 0))
+}
+
 pub(crate) fn scope_id() -> Option<FaceId> {
-    ACTIVE.with_borrow(|s| s.as_ref()?.0.first().map(|f| f.id))
+    ACTIVE.with_borrow(|s| s.as_ref()?.0.faces.first().map(|f| f.id))
 }
 
 /// A face by id (panics never: unknown ids give the default face).
 pub fn face(id: FaceId) -> Arc<Face> {
-    if id >= usize::MAX / 2
-        && let Some(f) = ACTIVE.with_borrow(|s| s.as_ref()?.0.iter().find(|f| f.id == id).cloned())
-    {
-        return f;
+    if id >= usize::MAX / 2 {
+        if let Some(f) = ACTIVE.with_borrow(|s| s.as_ref()?.0.faces.iter().find(|f| f.id == id).cloned()) {
+            return f;
+        }
+        if let Some(f) = private_face_registry().read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).and_then(std::sync::Weak::upgrade) {
+            return f;
+        }
     }
     let d = db().read().unwrap_or_else(std::sync::PoisonError::into_inner);
     d.faces.get(id).cloned().unwrap_or_else(|| d.fallback.clone())
@@ -690,13 +744,16 @@ fn style_wants(style: &str) -> (u16, bool) {
 /// Resolve a family + style name. Family matching is case-insensitive; a style that the family
 /// lacks picks the nearest weight and synthesises bold (≥ 600 requested, ≤ 500 found) or italic.
 pub fn resolve(family: &str, style: &str) -> Resolved {
-    if let Some(r) = ACTIVE.with_borrow(|s| {
-        let faces = &s.as_ref()?.0;
-        if let Some(f) = faces.iter().find(|f| f.info.postscript.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(family))) {
-            return Some(Resolved { face: f.id, synth_bold: false, synth_italic: false, missing: false, instance: None });
-        }
-        resolve_family(faces, family, style)
-    }) {
+    resolve_with(None, family, style)
+}
+
+/// [`resolve`], consulting an explicit [`PrivateFonts`] set (safe across worker threads) before
+/// the thread-local scope and system/bundled font database.
+pub fn resolve_with(private: Option<&PrivateFonts>, family: &str, style: &str) -> Resolved {
+    if let Some(r) = private.and_then(|p| p.resolve(family, style)) {
+        return r;
+    }
+    if let Some(r) = ACTIVE.with_borrow(|s| s.as_ref()?.resolve(family, style)) {
         return r;
     }
     if let Some(r) = resolve_in(family, style).or_else(|| resolve_by_name(family)) {
@@ -744,7 +801,11 @@ fn resolve_in(family: &str, style: &str) -> Option<Resolved> {
 }
 
 fn resolve_family(faces: &[Arc<Face>], family: &str, style: &str) -> Option<Resolved> {
-    let fam: Vec<&Arc<Face>> = faces.iter().filter(|f| f.info.family.eq_ignore_ascii_case(family)).collect();
+    let family = family.trim();
+    let fam: Vec<&Arc<Face>> = faces
+        .iter()
+        .filter(|f| f.info.family.eq_ignore_ascii_case(family) || f.info.native_family.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(family)))
+        .collect();
     if fam.is_empty() {
         return None;
     }
@@ -779,11 +840,14 @@ fn resolve_family(faces: &[Arc<Face>], family: &str, style: &str) -> Option<Reso
 /// A face whose full name or PostScript name is `name` (case-insensitive), the way After Effects
 /// scripts (`textDocument.font = "YuGothic-Bold"`) and `.aep`-derived data refer to fonts.
 fn resolve_by_name(name: &str) -> Option<Resolved> {
+    resolve_by_name_in(&all_faces(), name)
+}
+
+fn resolve_by_name_in(faces: &[Arc<Face>], name: &str) -> Option<Resolved> {
     let name = name.trim();
     if name.is_empty() {
         return None;
     }
-    let faces = all_faces();
     let found = |f: &Arc<Face>, instance: Option<usize>| Resolved {
         face: f.id,
         synth_bold: false,

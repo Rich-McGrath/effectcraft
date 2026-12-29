@@ -132,7 +132,7 @@ fn add_property(s: &mut Session, p: &Value) -> Result<Value> {
         let (kind, as_type) = match existing {
             Some(_) if !mirror => continue,
             Some((of, _)) => (EgKind::Mirror { of }, None),
-            None => (EgKind::Property { layer: *lid, prop: *uid, links: vec![] }, as_type),
+            None => (EgKind::Property { comp: None, layer: *lid, prop: *uid, links: vec![] }, as_type),
         };
         let name = rename.clone().or(existing.map(|e| e.1)).unwrap_or_else(|| match as_type {
             Some(ControlType::Font) => format!("{} Font", l.name),
@@ -219,7 +219,7 @@ fn link_property(s: &mut Session, p: &Value) -> Result<Value> {
     let id = ctl.id;
     s.edit("Link Property to Essential Graphics Control", None, |proj, _| {
         if let Some(EgControl { kind: EgKind::Property { links, .. }, .. }) = eg_of(proj, cid)?.find_mut(id) {
-            links.push(essential::EgLink { layer: lid, prop: uid });
+            links.push(essential::EgLink { comp: None, layer: lid, prop: uid });
         }
         Ok(())
     })?;
@@ -294,10 +294,10 @@ fn add_media(s: &mut Session, p: &Value) -> Result<Value> {
         st.essential_primary.get_or_insert(cid);
         let id = proj.alloc();
         let eg = eg_of(proj, cid)?;
-        if eg.flat().iter().any(|c| matches!(c.kind, EgKind::Media { layer } if layer == lid)) {
+        if eg.flat().iter().any(|c| matches!(c.kind, EgKind::Media { layer, .. } if layer == lid)) {
             return Err(bad(C, "this layer already has a Media Replacement control"));
         }
-        insert(eg, EgControl { id, name, kind: EgKind::Media { layer: lid }, as_type: None }, group, None, C)?;
+        insert(eg, EgControl { id, name, kind: EgKind::Media { comp: None, layer: lid }, as_type: None }, group, None, C)?;
         Ok(id)
     })?;
     Ok(json!({"control": id}))
@@ -527,7 +527,7 @@ fn control_json(project: &Project, cid: ItemId, c: &EgControl) -> Value {
                 "missing": src.is_none(),
             })
         }
-        EgKind::Media { layer } => json!({
+        EgKind::Media { layer, .. } => json!({
             "id": c.id, "name": c.name, "kind": "media", "type": "media", "layer": layer.0,
             "item": essential::source_media(project, cid, c).map(|i| i.0),
         }),
@@ -738,21 +738,22 @@ fn push_to_comp(s: &mut Session, p: &Value) -> Result<Value> {
         writes.push((ctl.kind.clone(), pr.clone(), ctl.as_type));
     }
     s.edit("Push Override Values to Source", None, |proj, _| {
-        let sc = proj.comp_mut(src).ok_or(EngineError::NoComp)?;
         for (kind, pr, as_type) in &writes {
             match kind {
                 // A Font control writes only the font (the source keeps its text and keys).
-                EgKind::Property { layer, prop, .. } if *as_type == Some(ControlType::Font) => {
-                    if let Some(target) = sc.layer_mut(*layer).and_then(|l| l.props.find_mut(*prop)) {
-                        essential::merge_font(&mut target.value, &pr.value);
-                        for k in &mut target.keys {
-                            essential::merge_font(&mut k.value, &pr.value);
+                EgKind::Property { .. } if *as_type == Some(ControlType::Font) => {
+                    for (tc, layer, prop) in kind.targets_in(src) {
+                        if let Some(target) = proj.comp_mut(tc).and_then(|sc| sc.layer_mut(layer)).and_then(|l| l.props.find_mut(prop)) {
+                            essential::merge_font(&mut target.value, &pr.value);
+                            for k in &mut target.keys {
+                                essential::merge_font(&mut k.value, &pr.value);
+                            }
                         }
                     }
                 }
                 EgKind::Property { .. } => {
-                    for (layer, prop) in kind.targets() {
-                        let Some(inner) = sc.layer_mut(layer) else { continue };
+                    for (tc, layer, prop) in kind.targets_in(src) {
+                        let Some(inner) = proj.comp_mut(tc).and_then(|sc| sc.layer_mut(layer)) else { continue };
                         // Instance keys are in the precomp layer's time (= the source comp's
                         // time); the source property's keys are in the inner layer's time.
                         let keys: Vec<_> = pr
@@ -771,8 +772,8 @@ fn push_to_comp(s: &mut Session, p: &Value) -> Result<Value> {
                     }
                 }
 
-                EgKind::Media { layer } => {
-                    if let Some(inner) = sc.layer_mut(*layer) {
+                EgKind::Media { comp: target_comp, layer } => {
+                    if let Some(inner) = proj.comp_mut(target_comp.unwrap_or(src)).and_then(|sc| sc.layer_mut(*layer)) {
                         inner.source = LayerSource::Footage { item: ItemId(pr.value.as_f64().max(0.0) as u64) };
                     }
                 }

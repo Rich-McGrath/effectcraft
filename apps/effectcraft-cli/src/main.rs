@@ -695,9 +695,6 @@ fn run(cmd: &str, args: &Args, json_out: bool) -> Result<(), Failure> {
         return usage_err("--autosave is only supported by mcp");
     }
     template::validate(cmd, args)?;
-    if let Some(path) = args.opt("--template").filter(|p| mogrt::accepts(p)) {
-        return mogrt::with_package(path, || run_prepared(cmd, args, json_out));
-    }
     run_prepared(cmd, args, json_out)
 }
 
@@ -875,11 +872,22 @@ fn run_prepared(cmd: &str, args: &Args, json_out: bool) -> Result<(), Failure> {
             let comp = args.opt("--comp").and_then(reference);
             let mut time = args.num("--time")?;
             let mut max_side = args.num("--max-side")?.map(|m| m as u32).unwrap_or(0);
-            let needs_info = args.opt("--frame").is_some() || args.opt("--scale").is_some();
+            let is_mogrt = args.opt("--template").is_some_and(mogrt::accepts);
+            let needs_info = args.opt("--frame").is_some() || args.opt("--scale").is_some() || (is_mogrt && time.is_some());
             if needs_info {
                 let c = tool(&mut b, "get_comp", json!({"comp": comp}))?;
+                let fps = c["frameRate"].as_f64().unwrap_or(30.0);
                 if let Some(f) = args.num("--frame")? {
-                    time = Some(f / c["frameRate"].as_f64().unwrap_or(30.0));
+                    time = Some(f / fps);
+                } else if is_mogrt
+                    && let Some(t) = time
+                    && fps > 0.0
+                {
+                    // AE MOGRTs evaluate on the template comp's discrete frame grid
+                    // (sample-and-hold pulldown; NTSC fractional rates like 23.976 follow
+                    // their nominal integer cadence against integer-rate timelines).
+                    let nominal = if (fps - fps.round()).abs() < 0.05 { fps.round() } else { fps };
+                    time = Some(((t + 1e-6) * nominal).floor() / fps);
                 }
                 if let Some(k) = args.num("--scale")? {
                     let long = c["width"].as_f64().unwrap_or(0.0).max(c["height"].as_f64().unwrap_or(0.0));
@@ -1554,6 +1562,7 @@ fn render_timed(s: &Session, cid: ItemId, t: Tick, opts: RenderOpts, cache: Opti
     let prof = std::sync::Mutex::new(Vec::<LayerTiming>::new());
     let mut r = Renderer::new(&s.project, s.footage.as_ref(), opts);
     r.expr = s.expr.as_deref();
+    r.fonts = s.fonts.as_ref();
     r.cache = cache;
     r.profile = Some(&prof);
     let c0 = cpu_ms();
@@ -1837,9 +1846,14 @@ fn bench_gpu(s: &Session, args: &Args) -> Result<(), Failure> {
             let mk = |backend: Backend, cache: Option<&LayerCache>| {
                 let mut r = Renderer::new(project, s.footage.as_ref(), RenderOpts { scale, backend, ..Default::default() });
                 r.expr = s.expr.as_deref();
+                r.fonts = s.fonts.as_ref();
                 r.cache = cache;
                 r.accel = Some(&gpu);
-                r.comp_frame(cid, t)
+                let out = r.comp_frame(cid, t);
+                if backend != Backend::Cpu {
+                    gpu.context().pool_frame_end();
+                }
+                out
             };
             let cpu_cold = time_ms(n, || {
                 std::hint::black_box(mk(Backend::Cpu, None));
@@ -1871,10 +1885,12 @@ fn bench_gpu(s: &Session, args: &Args) -> Result<(), Failure> {
             let view = time_ms(n, || {
                 let mut r = Renderer::new(project, s.footage.as_ref(), RenderOpts { scale, backend: Backend::Gpu, ..Default::default() });
                 r.expr = s.expr.as_deref();
+                r.fonts = s.fonts.as_ref();
                 r.cache = Some(&gcache);
                 r.accel = Some(&gpu);
                 std::hint::black_box(gpu.render_display(&r, cid, t));
                 gpu.wait();
+                gpu.context().pool_frame_end();
             });
             let size = format!("{}x{}", (comp.width as f64 * scale).round(), (comp.height as f64 * scale).round());
             // Agreement: share of pixels where the GPU frame differs from the CPU reference by

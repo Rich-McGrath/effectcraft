@@ -496,6 +496,54 @@ fn ink_x(face: FaceId, gid: u32) -> Option<(f32, f32)> {
     Some((r.x0 as f32, r.x1 as f32))
 }
 
+const OPT_BANDS: usize = 16;
+
+/// 2D horizontal contour profile `(left[b], right[b])` of a glyph across [`OPT_BANDS`] vertical
+/// slices spanning `y0..y1` in font units, scaled by `kx` into pixels.
+fn glyph_contour(face: FaceId, gid: u32, y0: f64, y1: f64, kx: f32) -> Option<([f32; OPT_BANDS], [f32; OPT_BANDS])> {
+    let p = crate::outline_units(face, gid)?;
+    if p.elements().is_empty() || y1 <= y0 {
+        return None;
+    }
+    let mut left = [f32::INFINITY; OPT_BANDS];
+    let mut right = [f32::NEG_INFINITY; OPT_BANDS];
+    let inv_h = OPT_BANDS as f64 / (y1 - y0);
+    let band_h = (y1 - y0) / OPT_BANDS as f64;
+    let mut cur = kurbo::Point::ZERO;
+    let mut start = kurbo::Point::ZERO;
+    let mut add_seg = |a: kurbo::Point, b: kurbo::Point| {
+        let len = a.distance(b);
+        let steps = ((len / (band_h * 0.5).max(1.0)).ceil() as usize).clamp(1, 64);
+        for s in 0..=steps {
+            let t = s as f64 / steps as f64;
+            let x = (a.x + (b.x - a.x) * t) as f32 * kx;
+            let y = a.y + (b.y - a.y) * t;
+            let bi = ((y - y0) * inv_h).floor() as isize;
+            if (0..OPT_BANDS as isize).contains(&bi) {
+                let bi = bi as usize;
+                left[bi] = left[bi].min(x);
+                right[bi] = right[bi].max(x);
+            }
+        }
+    };
+    kurbo::flatten(p.iter(), (band_h * 0.25).max(4.0), |el| match el {
+        kurbo::PathEl::MoveTo(pt) => {
+            cur = pt;
+            start = pt;
+        }
+        kurbo::PathEl::LineTo(pt) => {
+            add_seg(cur, pt);
+            cur = pt;
+        }
+        kurbo::PathEl::ClosePath => {
+            add_seg(cur, start);
+            cur = start;
+        }
+        _ => {}
+    });
+    left.iter().any(|v| v.is_finite()).then_some((left, right))
+}
+
 fn shape_item(chars: &[(usize, char, char)], rtl: bool, face: FaceId, size: f32, style: &TextStyle, run: usize, form: Form) -> Vec<ShapedGlyph> {
     let f = fonts::face(face);
     let (Some(font), Some(data)) = (f.font(), f.shaper_data()) else { return Vec::new() };
@@ -591,19 +639,70 @@ fn space_item(glyphs: &mut [ShapedGlyph], style: &TextStyle, text: &str, para_st
         }
     }
     if style.optical && glyphs.len() > 1 {
-        // Pull every pair's ink gap halfway toward the item's median gap.
-        let sides: Vec<Option<(f32, f32)>> = glyphs.iter().map(|g| if is_space(g) { None } else { side(g) }).collect();
-        let gaps: Vec<Option<f32>> = (1..glyphs.len()).map(|i| Some(sides[i - 1]?.1 + sides[i]?.0)).collect();
-        let mut sorted: Vec<f32> = gaps.iter().flatten().copied().collect();
-        sorted.sort_by(f32::total_cmp);
-        if let Some(&median) = sorted.get(sorted.len() / 2) {
-            for (i, gap) in gaps.iter().enumerate() {
-                if let Some(gap) = gap
-                    && glyphs[i + 1].cluster != glyphs[i].cluster
-                {
-                    glyphs[i + 1].pre += (median - gap) * 0.5;
+        // 2D contour-based optical kerning: compare each adjacent pair's perceived horizontal
+        // contour separation across vertical bands against an em-proportional target clearance
+        // while guarding minimum band clearance against collisions.
+        let first_face = glyphs[0].face;
+        let f = fonts::face(first_face);
+        let upem = f.units_per_em() as f64;
+        let (y0, y1) = f
+            .glyph('H')
+            .and_then(|gid| crate::outline_units(first_face, gid))
+            .filter(|p| !p.elements().is_empty())
+            .map(|p| {
+                let r = kurbo::Shape::bounding_box(&*p);
+                (r.y0, r.y1)
+            })
+            .unwrap_or((0.0, upem * 0.72));
+        let contours: Vec<Option<([f32; OPT_BANDS], [f32; OPT_BANDS])>> = glyphs
+            .iter()
+            .map(|g| {
+                if is_space(g) {
+                    return None;
+                }
+                let kx = g.size / fonts::face(g.face).units_per_em() * style.h_scale;
+                glyph_contour(g.face, g.id, y0, y1, kx)
+            })
+            .collect();
+        for i in 0..glyphs.len() - 1 {
+            if glyphs[i + 1].cluster == glyphs[i].cluster {
+                continue;
+            }
+            let (Some((_, r1)), Some((l2, _))) = (&contours[i], &contours[i + 1]) else {
+                continue;
+            };
+            let adv = glyphs[i].adv;
+            let sz = glyphs[i].size.min(glyphs[i + 1].size) * style.h_scale;
+            let eps = 0.08 * sz;
+            let mut inv_sq_sum = 0.0f32;
+            let mut count = 0u32;
+            let mut min_gap = f32::INFINITY;
+            for b in 0..OPT_BANDS {
+                if r1[b].is_finite() && l2[b].is_finite() {
+                    let g = adv + l2[b] - r1[b];
+                    min_gap = min_gap.min(g);
+                    let d = g.max(0.0) + eps;
+                    inv_sq_sum += 1.0 / (d * d);
+                    count += 1;
                 }
             }
+            if count == 0 {
+                continue;
+            }
+            let opt_gap = (inv_sq_sum / count as f32).powf(-0.5) - eps;
+            let target = 0.100 * sz;
+            let min_allowed = 0.072 * sz;
+            // Blend perceived contour clearance toward the optical target, without letting any
+            // band approach closer than `min_allowed` (and push apart pairs tighter than target).
+            let mut kern = if min_gap < target {
+                (target - min_gap) * 0.5
+            } else {
+                (target - opt_gap) * 0.33
+            };
+            if min_gap + kern < min_allowed && kern < 0.0 {
+                kern = (min_allowed - min_gap).min(0.0);
+            }
+            glyphs[i + 1].pre += kern;
         }
     }
     if style.manual_kern.is_some() {
@@ -1427,6 +1526,17 @@ const MAX_LAYOUT_BYTES: usize = 1 << 20;
 /// one) and paragraph settings (one per CR/LF/CRLF-separated paragraph; the last repeats). The wrap
 /// width is the first paragraph's.
 pub fn layout_rich_uncached(text: &str, runs: &[(Range<usize>, TextStyle)], paras: &[ParagraphStyle]) -> Layout {
+    layout_rich_uncached_with(None, text, runs, paras)
+}
+
+/// [`layout_rich_uncached`], consulting an explicit [`fonts::PrivateFonts`] set before the global
+/// database.
+pub fn layout_rich_uncached_with(
+    private: Option<&fonts::PrivateFonts>,
+    text: &str,
+    runs: &[(Range<usize>, TextStyle)],
+    paras: &[ParagraphStyle],
+) -> Layout {
     if text.len() > MAX_LAYOUT_BYTES || runs.len() > MAX_LAYOUT_BYTES || paras.len() > MAX_LAYOUT_BYTES {
         return Layout { text_len: text.len(), ..Default::default() };
     }
@@ -1435,7 +1545,7 @@ pub fn layout_rich_uncached(text: &str, runs: &[(Range<usize>, TextStyle)], para
     let default_para = ParagraphStyle::default();
     let para_at = |i: usize| paras.get(i).or(paras.last()).unwrap_or(&default_para);
     let width = para_at(0).width;
-    let primaries: Vec<Resolved> = runs.iter().map(|(_, s)| fonts::resolve(&s.family, &s.style)).collect();
+    let primaries: Vec<Resolved> = runs.iter().map(|(_, s)| fonts::resolve_with(private, &s.family, &s.style)).collect();
     // A named instance of a variable font (`Figtree` `Black`, or `Figtree-Black`) sets the base
     // axis values; axes set explicitly in the style keep theirs.
     let instanced = primaries.iter().any(|p| p.instance.is_some()).then(|| {
@@ -1565,12 +1675,23 @@ pub fn layout(text: &str, style: &TextStyle, para: &ParagraphStyle) -> Arc<Layou
     layout_rich(text, &[(0..text.len(), style.clone())], std::slice::from_ref(para))
 }
 
+/// [`layout`], consulting an explicit [`fonts::PrivateFonts`] set (thread-safe).
+pub fn layout_with(private: Option<&fonts::PrivateFonts>, text: &str, style: &TextStyle, para: &ParagraphStyle) -> Arc<Layout> {
+    layout_rich_with(private, text, &[(0..text.len(), style.clone())], std::slice::from_ref(para))
+}
+
 /// [`layout_rich_uncached`], cached by text, runs and paragraph settings.
 pub fn layout_rich(text: &str, runs: &[(Range<usize>, TextStyle)], paras: &[ParagraphStyle]) -> Arc<Layout> {
+    layout_rich_with(None, text, runs, paras)
+}
+
+/// [`layout_rich_uncached_with`], cached by font scope, text, runs and paragraph settings.
+pub fn layout_rich_with(private: Option<&fonts::PrivateFonts>, text: &str, runs: &[(Range<usize>, TextStyle)], paras: &[ParagraphStyle]) -> Arc<Layout> {
     if text.len() > MAX_LAYOUT_BYTES || runs.len() > MAX_LAYOUT_BYTES || paras.len() > MAX_LAYOUT_BYTES {
-        return Arc::new(layout_rich_uncached(text, runs, paras));
+        return Arc::new(layout_rich_uncached_with(private, text, runs, paras));
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    private.map(fonts::PrivateFonts::id).unwrap_or(0).hash(&mut h);
     fonts::scope_id().hash(&mut h);
     text.hash(&mut h);
     runs.hash(&mut h);
@@ -1582,7 +1703,7 @@ pub fn layout_rich(text: &str, runs: &[(Range<usize>, TextStyle)], paras: &[Para
         e.0 = now;
         return e.1.clone();
     }
-    let l = Arc::new(layout_rich_uncached(text, runs, paras));
+    let l = Arc::new(layout_rich_uncached_with(private, text, runs, paras));
     let mut c = cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.len() >= 512 {
         // evict the oldest quarter

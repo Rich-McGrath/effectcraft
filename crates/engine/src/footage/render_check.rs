@@ -122,7 +122,7 @@ impl Session {
         g.walk("", &mut |_, p| {
             if over.contains(&p.uid)
                 && let Some(control) = essential::control_of(&p.match_id)
-                && let Some(EgKind::Media { layer: target }) = eg.resolve(control).map(|c| &c.kind)
+                && let Some(EgKind::Media { layer: target, .. }) = eg.resolve(control).map(|c| &c.kind)
                 && let Value::Scalar(x) = p.value
             {
                 let item = ItemId(x.max(0.0) as u64);

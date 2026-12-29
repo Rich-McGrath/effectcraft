@@ -10,6 +10,8 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+#[cfg(feature = "mogrt")]
+pub mod ae_template;
 mod analysis;
 mod background;
 pub mod cmd;
@@ -152,6 +154,8 @@ pub struct Session {
     pub services: Arc<dyn Services>,
     pub footage: Arc<dyn FootageSource>,
     pub expr: Option<Arc<dyn ExprHost>>,
+    /// Package-local embedded fonts scoped to this session (thread-safe across workers and exports).
+    pub fonts: Option<effectcraft_text::PrivateFonts>,
     /// GPU compositor (Mercury GPU Acceleration), when the frontend has one: used by renders
     /// that ask for [`effectcraft_render::Backend::Gpu`]/`Auto`, and by Render Queue exports
     /// when the project's renderer is the GPU.
@@ -475,6 +479,7 @@ impl Default for Session {
             services: Arc::new(FsServices),
             footage: Arc::new(NoFootage),
             expr: None,
+            fonts: None,
             accel: None,
             accel_note: None,
             window_adapter: None,

@@ -133,6 +133,8 @@ pub struct JobOptions<'a> {
     pub staged_timeline: bool,
     /// Free-space hook for Use Storage Overflow (`None`: never full).
     pub storage: Option<&'a dyn StorageQuota>,
+    /// Package-local embedded fonts scoped to this export (thread-safe across worker threads).
+    pub fonts: Option<&'a effectcraft_render::PrivateFonts>,
     /// Overflow folders, in order.
     pub overflow: Vec<String>,
     /// Layer caches shared by the consecutive jobs of a Render Queue run (#3335): the job

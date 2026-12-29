@@ -431,7 +431,7 @@ mod tests {
 
         let mut ids = Ids(&mut project.next_id);
         let amount = ids.prop("amount", "Amount", Value::Scalar(0.0));
-        let target = EgLink { layer: reversed.id, prop: amount.uid };
+        let target = EgLink { comp: None, layer: reversed.id, prop: amount.uid };
         let mut effect = ids.group("helper", "Helper").with(amount);
         effect.kind = GroupKind::Effect { effect: "org.test.helper".into() };
         reversed.props.sub_mut("effects").unwrap().children.push(effect.into());
@@ -440,7 +440,7 @@ mod tests {
             controls: vec![EgControl {
                 id: 1,
                 name: "Amount".into(),
-                kind: EgKind::Property { layer: source.id, prop: opacity.uid, links: vec![target] },
+                kind: EgKind::Property { comp: None, layer: source.id, prop: opacity.uid, links: vec![target] },
                 as_type: None,
             }],
         });

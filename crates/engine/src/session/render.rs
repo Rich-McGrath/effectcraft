@@ -24,6 +24,7 @@ impl Session {
     pub fn renderer(&self, opts: RenderOpts) -> Renderer<'_> {
         let mut r = Renderer::new(&self.project, self.footage.as_ref(), self.render_opts(opts));
         r.expr = self.expr.as_deref();
+        r.fonts = self.fonts.as_ref();
         r.cache = Some(&self.layer_cache);
         r.accel = self.accel.as_deref();
         r

@@ -711,16 +711,11 @@ fn remove_folder(path: &Path) -> u64 {
 }
 
 fn remove_owned_folder(folder: &Path) -> u64 {
-    // On Windows two remove_dir_all walks can both stop at a delete-pending
-    // entry. Serialize the walk and owner record removal for this folder.
-    #[cfg(windows)]
-    let _guard = {
-        use std::hash::{Hash, Hasher};
-        static LOCKS: [std::sync::Mutex<()>; 64] = [const { std::sync::Mutex::new(()) }; 64];
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        folder.hash(&mut hash);
-        LOCKS[hash.finish() as usize % LOCKS.len()].lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-    };
+    // On Windows two threads calling `remove_dir_all` on the same directory race with
+    // delete-pending handles (`ERROR_ACCESS_DENIED` / `ERROR_DIR_NOT_EMPTY`). Serializing
+    // set-aside folder deletion keeps concurrent purges harmless and deterministic.
+    static DELETE_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = DELETE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match remove_folder(folder) {
         0 => match std::fs::remove_file(owner_record(folder)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => 1,

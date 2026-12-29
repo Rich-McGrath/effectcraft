@@ -35,7 +35,7 @@ struct CleanupDir {
     #[cfg(unix)]
     handle: File,
     #[cfg(not(any(unix, target_arch = "wasm32")))]
-    identity: same_file::Handle,
+    identity: Option<same_file::Handle>,
 }
 
 fn parent(path: &Path) -> &Path {
@@ -63,7 +63,7 @@ impl CleanupDir {
             Ok(reserved)
         }
         #[cfg(not(unix))]
-        Ok(Self { identity: same_file::Handle::from_path(&path)?, path })
+        Ok(Self { identity: Some(same_file::Handle::from_path(&path)?), path })
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -76,7 +76,7 @@ impl CleanupDir {
         #[cfg(unix)]
         let same = Identity::from_meta(&self.handle.metadata()?) == Identity::from_meta(&meta);
         #[cfg(not(any(unix, target_arch = "wasm32")))]
-        let same = self.identity == same_file::Handle::from_path(&self.path)?;
+        let same = self.identity.as_ref().is_some_and(|id| same_file::Handle::from_path(&self.path).is_ok_and(|cur| *id == cur));
         #[cfg(target_arch = "wasm32")]
         let same = false;
         if !meta.is_dir() || !same {
@@ -228,24 +228,38 @@ impl CleanupDir {
 
 #[cfg(windows)]
 impl CleanupDir {
-    fn retire_windows(&self, before_remove: impl FnOnce()) -> io::Result<()> {
-        use std::os::windows::io::AsHandle;
-        use winx::file::{AccessMode, Flags, ShareMode, reopen_file};
+    fn retire_windows(&mut self, before_remove: impl FnOnce()) -> io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use winx::file::{AccessMode, Flags, ShareMode, get_file_path};
 
         self.verify()?;
         if fs::read_dir(&self.path)?.next().transpose()?.is_some() {
             return Ok(());
         }
         before_remove();
-        // ReOpenFile acts on the retained directory even if another entry
-        // has taken its name. Never fall back to deleting by path.
-        let _delete_on_close = reopen_file(
-            self.identity.as_file().as_handle(),
-            AccessMode::DELETE,
-            ShareMode::FILE_SHARE_READ | ShareMode::FILE_SHARE_WRITE | ShareMode::FILE_SHARE_DELETE,
-            Flags::FILE_FLAG_BACKUP_SEMANTICS | Flags::FILE_FLAG_DELETE_ON_CLOSE,
-        )?;
-        Ok(())
+        let Some(id) = self.identity.take() else {
+            return Ok(());
+        };
+        // Resolve the retained handle's current path (following any rename since `verify`) before
+        // closing it, then delete that exact empty directory via delete-on-close.
+        let target = get_file_path(id.as_file()).unwrap_or_else(|_| self.path.clone());
+        let delete_on_close = OpenOptions::new()
+            .access_mode(AccessMode::DELETE.bits())
+            .share_mode((ShareMode::FILE_SHARE_READ | ShareMode::FILE_SHARE_WRITE | ShareMode::FILE_SHARE_DELETE).bits())
+            .custom_flags((Flags::FILE_FLAG_BACKUP_SEMANTICS | Flags::FILE_FLAG_DELETE_ON_CLOSE).bits())
+            .open(&target);
+        drop(id);
+        match delete_on_close {
+            Ok(f) => {
+                drop(f);
+                Ok(())
+            }
+            Err(_) => match fs::remove_dir(&target) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            },
+        }
     }
 }
 
@@ -1896,7 +1910,7 @@ mod cleanup_tests {
     #[test]
     fn final_cleanup_preserves_an_empty_successor_after_verification() {
         let dir = tempfile::tempdir().unwrap();
-        let reservation = CleanupDir::create(dir.path()).unwrap();
+        let mut reservation = CleanupDir::create(dir.path()).unwrap();
         let original = dir.path().join("original");
         let name = reservation.path.clone();
         reservation
@@ -1920,7 +1934,7 @@ mod cleanup_tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o770)).unwrap();
-        let reservation = CleanupDir::create(dir.path()).unwrap();
+        let mut reservation = CleanupDir::create(dir.path()).unwrap();
         let name = &reservation.path;
         let result = reservation.retire(
             || {
@@ -1946,7 +1960,7 @@ mod cleanup_tests {
         let dir = tempfile::tempdir().unwrap();
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o770)).unwrap();
         for _ in 0..2 {
-            let reservation = CleanupDir::create(dir.path()).unwrap();
+            let mut reservation = CleanupDir::create(dir.path()).unwrap();
             let name = reservation.path.clone();
             drop(reservation);
             assert!(!name.exists());
@@ -1958,7 +1972,7 @@ mod cleanup_tests {
     #[test]
     fn final_cleanup_on_windows_targets_the_original_handle_after_verification() {
         let dir = tempfile::tempdir().unwrap();
-        let reservation = CleanupDir::create(dir.path()).unwrap();
+        let mut reservation = CleanupDir::create(dir.path()).unwrap();
         let original = dir.path().join("original");
         let name = reservation.path.clone();
         let mut swapped = false;

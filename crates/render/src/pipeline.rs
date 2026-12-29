@@ -48,6 +48,7 @@ enum FootageLayout {
 /// A property value an Essential Properties override gives a layer of a collapsed precomp.
 #[derive(Clone, Debug)]
 pub struct PropertyOverride {
+    pub(crate) comp: Option<ItemId>,
     pub(crate) layer: LayerId,
     pub(crate) prop: u64,
     pub(crate) value: Value,
@@ -126,6 +127,7 @@ fn accumulate_in_front(img: &mut Image, source: &Buf, m: &effectcraft_geom::Mat3
 /// precomp.
 #[derive(Clone, Copy, Debug)]
 pub struct MediaOverride {
+    pub(crate) comp: Option<ItemId>,
     pub(crate) layer: LayerId,
     pub(crate) item: ItemId,
 }
@@ -156,7 +158,7 @@ pub(crate) fn solid_size(width: u32, height: u32, mut scale: f64) -> (f64, u32, 
 impl MediaOverride {
     /// A Media Replacement of `layer`'s footage by `item`.
     pub fn new(layer: LayerId, item: ItemId) -> Self {
-        MediaOverride { layer, item }
+        MediaOverride { comp: None, layer, item }
     }
 }
 
@@ -165,6 +167,12 @@ pub struct Collapsed {
     pub item: ItemId,
     pub(crate) property_overrides: Vec<PropertyOverride>,
     pub(crate) media_overrides: Vec<MediaOverride>,
+}
+
+impl Collapsed {
+    pub fn has_overrides(&self) -> bool {
+        !self.property_overrides.is_empty() || !self.media_overrides.is_empty()
+    }
 }
 
 /// Cache key of a frame-blended footage frame: `seed` (which frames, how they mix, the footage
@@ -218,21 +226,27 @@ fn collapsed_instance(ctx: &EvalCtx, layer: &Layer, item: ItemId) -> Option<(Vec
         match &ctl.kind {
             EgKind::Property { .. } => {
                 let font = ctl.as_type == Some(ControlType::Font);
-                for (target_layer, prop) in ctl.kind.targets() {
+                for (target_comp, target_layer, prop) in ctl.kind.targets_in(item) {
                     let keys = if font {
                         vec![]
                     } else {
-                        nc.layer(target_layer).map(|target| essential::keys_in_layer_time(&over.keys, target.start_time, target.stretch)).unwrap_or_default()
+                        ctx.project
+                            .comp(target_comp)
+                            .and_then(|c| c.layer(target_layer))
+                            .map(|target| essential::keys_in_layer_time(&over.keys, target.start_time, target.stretch))
+                            .unwrap_or_default()
                     };
-                    let o = PropertyOverride { layer: target_layer, prop, value: over.value.clone(), keys, font };
+                    let comp = (target_comp != item).then_some(target_comp);
+                    let o = PropertyOverride { comp, layer: target_layer, prop, value: over.value.clone(), keys, font };
                     if font { fonts.push(o) } else { property.push(o) }
                 }
             }
-            EgKind::Media { layer: target } => {
+            EgKind::Media { comp: target_comp, layer: target } => {
                 let Value::Scalar(id) = over.value else { continue };
-                let item = ItemId(id.max(0.0) as u64);
-                if matches!(ctx.project.item(item).map(|i| &i.kind), Some(ItemKind::Footage(_))) {
-                    media.push(MediaOverride { layer: *target, item });
+                let media_item = ItemId(id.max(0.0) as u64);
+                if matches!(ctx.project.item(media_item).map(|i| &i.kind), Some(ItemKind::Footage(_))) {
+                    let comp = target_comp.filter(|&c| c != item);
+                    media.push(MediaOverride { comp, layer: *target, item: media_item });
                 }
             }
             _ => {}
@@ -268,6 +282,8 @@ impl<'a> Renderer<'a> {
             vector_failure: None,
             profile: None,
             accel: None,
+            fonts: None,
+            cancel: None,
             depth: 0,
             pipe: color::Pipe::of(&project.settings),
             outer: None,
@@ -487,10 +503,12 @@ impl<'a> Renderer<'a> {
     }
 
     /// The nested comp of a precomp layer whose transformations collapse into this comp: the
-    /// Collapse Transformations switch is on and the layer has no masks, effects or layer
-    /// styles (those force a flattened render of the precomp, as in After Effects). Essential
-    /// Properties overrides travel with it and are applied as the nested layers are evaluated,
-    /// so the nested comp is not rasterised at its frame.
+    /// Collapse Transformations switch is on and the layer has no masks or layer styles (those
+    /// force a flattened render of the precomp, as in After Effects). Effects on a collapsed
+    /// precomp still collapse the nested transforms into the containing comp and run in comp
+    /// space on the isolated result, matching After Effects. Essential Properties overrides
+    /// travel with it and are applied as the nested layers are evaluated, so the nested comp is
+    /// not rasterised at its frame.
     pub fn collapsed(&self, ctx: &EvalCtx, layer: &Layer) -> Option<Collapsed> {
         if !layer.switches.collapse || layer.switches.adjustment || self.depth > super::MAX_COLLAPSE_DEPTH {
             return None;
@@ -500,9 +518,6 @@ impl<'a> Renderer<'a> {
             return None;
         }
         if layer.masks().is_some_and(|m| !m.children.is_empty()) {
-            return None;
-        }
-        if layer.switches.effects && layer.effects().is_some_and(|fx| fx.groups().any(|g| g.enabled)) {
             return None;
         }
         if styles::active(ctx, layer) {
@@ -576,8 +591,9 @@ impl<'a> Renderer<'a> {
     }
 
     /// Draw a collapsed 2D precomp layer: nested layers blend straight into `canvas` with their
-    /// own modes (Normal precomp, no matte); otherwise they are drawn into an isolated buffer
-    /// that then takes the precomp layer's track matte, Preserve Transparency and blend mode.
+    /// own modes (Normal precomp, no effects, no matte); otherwise they are drawn into an isolated
+    /// buffer that runs any enabled comp-space effects and then takes the precomp layer's track
+    /// matte, Preserve Transparency and blend mode.
     /// Returns the region left to re-quantise (nested layers drawn straight into `canvas`
     /// quantise their own footprints).
     pub(crate) fn draw_collapsed(&self, ctx: &EvalCtx<'a>, layer: &'a Layer, collapsed: &Collapsed, canvas: &mut Image, blank: bool) -> Region {
@@ -585,8 +601,9 @@ impl<'a> Renderer<'a> {
         if opacity <= 0.0 {
             return Region::Empty;
         }
+        let has_effects = layer.switches.effects && layer.effects().is_some_and(|fx| fx.groups().any(|g| g.enabled));
         let matte = layer.track_matte.is_some_and(|tm| tm.layer != layer.id && ctx.comp.layer(tm.layer).is_some());
-        if layer.blend_mode == BlendMode::Normal && !matte && !layer.preserve_transparency {
+        if !has_effects && layer.blend_mode == BlendMode::Normal && !matte && !layer.preserve_transparency {
             if let Some((sub, nctx)) = self.collapse_into(ctx, layer, collapsed, opacity) {
                 sub.draw_comp(&nctx, canvas, blank);
             }
@@ -595,6 +612,26 @@ impl<'a> Renderer<'a> {
         let Some((sub, nctx)) = self.collapse_into(ctx, layer, collapsed, 1.0) else { return Region::Empty };
         let mut iso = Image::new(canvas.width, canvas.height);
         sub.draw_comp(&nctx, &mut iso, true);
+        if has_effects {
+            let o = self.roi_offset().map(|(x, y, _, _)| [-x, -y]).unwrap_or([0.0; 2]);
+            let mut buf = Buf { img: iso, offset: o, scale: self.opts.scale };
+            if let Some(c) = self.pipe.from_blend() {
+                color::convert(&mut buf.img, &c);
+            }
+            let mut out = self.apply_effects(ctx, layer, buf, true);
+            if let Some((dx, dy)) =
+                effectcraft_effects::adjustment_crop(out.offset, o, (out.img.width, out.img.height), (canvas.width, canvas.height))
+            {
+                out.img = out.img.crop(dx, dy, canvas.width, canvas.height);
+            }
+            if let Some(c) = self.pipe.to_blend() {
+                color::convert(&mut out.img, &c);
+            }
+            if out.img.width != canvas.width || out.img.height != canvas.height {
+                return Region::Empty;
+            }
+            iso = out.img;
+        }
         self.composite_iso(ctx, layer, iso, canvas, opacity);
         Region::Full
     }
@@ -640,10 +677,10 @@ impl<'a> Renderer<'a> {
         if !k.is_finite() || k <= 1e-6 {
             return s;
         }
-        // The step is rounded up past rounding noise only: an unscaled layer whose position isn't
-        // a whole number maps the unit vectors to lengths a hair over 1, which must stay 1 (#390:
-        // rounded up to 2^¼, unscaled text was drawn larger and resampled, softer).
-        let mut k = 2f64.powf((k.log2() * 4.0 - 1e-6).ceil() / 4.0).clamp(1.0 / 16.0, 64.0);
+        // Snap floating-point rounding noise near 1.0 cleanly to 1.0 (#390) and otherwise keep
+        // the exact scale so scaled vector/text layers rasterise sharply without quarter-octave
+        // bilinear softening.
+        let mut k = if (k - 1.0).abs() < 1e-6 { 1.0 } else { k.clamp(1.0 / 16.0, 64.0) };
         // Keep the buffer within about 16 million pixels (of the part the output shows, when
         // only that is rasterised: see `raster_clip`).
         if let Some(b) = content_bounds(ctx, layer) {
@@ -735,13 +772,33 @@ impl<'a> Renderer<'a> {
         (cells.is_finite() && cells.intersect(b).area() <= b.area() * 0.5).then_some(cells)
     }
 
-    /// A layer content cache key that also names the part rasterised ([`Self::raster_clip`]).
+    /// Subpixel grid phase `[px, py)` in output pixel coordinates when a 2D text/shape layer has an
+    /// axis-aligned positive uniform transform matching `raster_scale`, so rasterisation lands on the
+    /// exact destination pixel grid and composites 1:1 without bilinear softening.
+    pub(crate) fn raster_phase(&self, ctx: &EvalCtx, layer: &Layer) -> Option<[f64; 2]> {
+        if layer.is_3d()
+            || !matches!(layer.source, LayerSource::Text | LayerSource::Shape)
+            || self.blurred(ctx, layer)
+            || (ctx.effects_in_comp(layer) && layer.switches.motion_blur)
+        {
+            return None;
+        }
+        let (l2c, _) = ctx.layer_to_comp(layer);
+        let m = self.outer.map_or(l2c, |o| o * l2c);
+        axis_aligned_phase(self.opts.scale, m, self.raster_scale(ctx, layer))
+    }
+
+    /// A layer content cache key that also names the part rasterised ([`Self::raster_clip`]) and
+    /// any destination subpixel phase ([`Self::raster_phase`]).
     pub(crate) fn clipped_key(&self, ctx: &EvalCtx, layer: &Layer, key: Option<u64>) -> Option<u64> {
-        let k = key?;
-        Some(match self.raster_clip(ctx, layer) {
-            Some(c) => raster_clip_key(k, c),
-            None => k,
-        })
+        let mut k = key?;
+        if let Some(c) = self.raster_clip(ctx, layer) {
+            k = raster_clip_key(k, c);
+        }
+        if let Some([px, py]) = self.raster_phase(ctx, layer) {
+            k = cache::derive(cache::derive(cache::derive(k, 0x94a5), px.to_bits()), py.to_bits());
+        }
+        Some(k)
     }
 
     /// Draw a Wireframe-quality layer: its bounds as a one-pixel outline.
@@ -749,6 +806,11 @@ impl<'a> Renderer<'a> {
         for (x, y) in self.wireframe_pixels(ctx, layer, (canvas.width, canvas.height)) {
             canvas.set(x, y, [1.0, 1.0, 1.0, 1.0]);
         }
+    }
+
+    /// Whether a cooperative cancellation request has been signalled for this render.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     /// The evaluation context of `comp` at `t`, carrying this renderer's expressions, footage and read log.
@@ -763,6 +825,8 @@ impl<'a> Renderer<'a> {
             property_overrides: &[],
             media_overrides: &[],
             reads: self.reads,
+            fonts: self.fonts,
+            cancel: self.cancel,
         }
     }
 
@@ -770,6 +834,18 @@ impl<'a> Renderer<'a> {
     /// [`passes::in_passes`] render with the accelerator, its CPU fallback without.
     pub fn with_accel(&self, accel: Option<&'a dyn Accelerator>) -> Renderer<'a> {
         Renderer { accel, ..*self }
+    }
+
+    /// Run `f` with a per-frame expression memo installed on this renderer (no-op without expressions).
+    pub fn with_frame_expr_memo<R>(&self, f: impl FnOnce(&Renderer<'_>) -> R) -> R {
+        match self.expr {
+            Some(inner) => {
+                let memo = crate::eval::FrameExprMemo::new(inner);
+                let r = Renderer { expr: Some(&memo), ..*self };
+                f(&r)
+            }
+            None => f(self),
+        }
     }
 
     /// The accelerator to use for this render, if any (see [`Backend`]).
@@ -792,15 +868,18 @@ impl<'a> Renderer<'a> {
     /// while no longer [available](Accelerator::available). Decided when the accelerator answers:
     /// a frame it rendered never counts, whatever another frame does to the device afterwards.
     pub fn comp_frame_noting_gpu_loss(&self, comp_id: ItemId, t: Tick) -> (Image, bool) {
-        let lost = std::cell::Cell::new(false);
-        let img = self
-            .comp_frame_with(comp_id, t, false, |a| {
-                let img = a.comp_frame(self, comp_id, t);
-                lost.set(img.is_none() && !a.available());
-                Ok::<_, std::convert::Infallible>(img)
-            })
-            .unwrap_or_else(|never| match never {});
-        (img, lost.get())
+        let run = |r: &Renderer<'_>| {
+            let lost = std::cell::Cell::new(false);
+            let img = r
+                .comp_frame_with(comp_id, t, false, |a| {
+                    let img = a.comp_frame(r, comp_id, t);
+                    lost.set(img.is_none() && !a.available());
+                    Ok::<_, std::convert::Infallible>(img)
+                })
+                .unwrap_or_else(|never| match never {});
+            (img, lost.get())
+        };
+        if self.depth == 0 { self.with_frame_expr_memo(run) } else { run(self) }
     }
 
     /// Render a frame, validating the accelerated attempt before starting any CPU fallback.
@@ -924,6 +1003,9 @@ impl<'a> Renderer<'a> {
         let visible = self.visible_layers(ctx);
         let mut i = 0;
         while i < visible.len() {
+            if self.is_cancelled() {
+                return;
+            }
             if visible[i].is_3d() {
                 let mut j = i;
                 while j < visible.len() && visible[j].is_3d() {
@@ -1260,12 +1342,24 @@ impl<'a> Renderer<'a> {
                 {
                     log.mark_unkeyed();
                 }
-                Some(self.authored(text::render_in(&self.with_reads(ctx), layer, self.raster_scale(ctx, layer), self.raster_clip(ctx, layer))))
+                Some(self.authored(text::render_in_aligned(
+                    &self.with_reads(ctx),
+                    layer,
+                    self.raster_scale(ctx, layer),
+                    self.raster_clip(ctx, layer),
+                    self.raster_phase(ctx, layer),
+                )))
             }
-            LayerSource::Shape => layer
-                .props
-                .sub("contents")
-                .map(|c| self.authored(shapes::render_in(ctx, layer, c, self.raster_scale(ctx, layer), self.raster_clip(ctx, layer)))),
+            LayerSource::Shape => layer.props.sub("contents").map(|c| {
+                self.authored(shapes::render_in_aligned(
+                    ctx,
+                    layer,
+                    c,
+                    self.raster_scale(ctx, layer),
+                    self.raster_clip(ctx, layer),
+                    self.raster_phase(ctx, layer),
+                ))
+            }),
             _ => None,
         }
     }
@@ -1732,7 +1826,16 @@ impl<'a> Renderer<'a> {
         let transforms: Vec<_> = times.iter().map(|time| ctx.at(*time).layer_to_comp(layer).0).collect();
         let (size, origin) = ctx.effect_bounds(layer);
         let cover = kurbo::Rect::new(origin[0], origin[1], origin[0] + size[0], origin[1] + size[1]);
-        let to = Placement { scale: self.opts.scale, cover: Some(cover), perspective: None };
+        // Match any collapsed outer precomp scale so shape/text layers rasterised at `outer * l2c`
+        // stay 1:1 through `effect_source` instead of warping up to `opts.scale` and back down.
+        let outer_scale = self.outer.map_or(1.0, |o| {
+            let p0 = o.apply(vec2(0.0, 0.0));
+            let px = o.apply(vec2(1.0, 0.0));
+            let py = o.apply(vec2(0.0, 1.0));
+            let k = (px.x - p0.x).hypot(px.y - p0.y).max((py.x - p0.x).hypot(py.y - p0.y));
+            if k.is_finite() && k > 1e-6 { k.clamp(1.0 / 16.0, 64.0) } else { 1.0 }
+        });
+        let to = Placement { scale: self.opts.scale * outer_scale, cover: Some(cover), perspective: None };
         Some(self.warp_effect_source(layer, source.as_ref(), &transforms, &to))
     }
 
@@ -1780,14 +1883,20 @@ impl<'a> Renderer<'a> {
         }
         let (factor, _, _) = solid_size((extent.width() * fit).ceil() as u32, (extent.height() * fit).ceil() as u32, 1.0);
         let scale = fit * factor;
-        // Use the comp pixel grid even when the transformed content starts between pixels.
+        // Use the comp pixel grid even when the transformed content starts between pixels,
+        // matching any collapsed outer precomp's subpixel phase so both warps stay 1:1.
+        let outer_phase = if to.perspective.is_none() && transforms.len() == 1 {
+            self.outer.and_then(|o| axis_aligned_phase(self.opts.scale, o, scale))
+        } else {
+            None
+        };
         let bounds = kurbo::Rect::new(
             (bounds.x0 * scale).floor() / scale,
             (bounds.y0 * scale).floor() / scale,
             (bounds.x1 * scale).ceil() / scale,
             (bounds.y1 * scale).ceil() / scale,
         );
-        let Some((width, height, offset)) = text::raster_window(bounds, scale, None) else { return empty() };
+        let Some((width, height, offset)) = text::raster_window_aligned(bounds, scale, None, outer_phase) else { return empty() };
         let mut img = Image::new(width, height);
         let weight = 1.0 / transforms.len() as f32;
         for matrix in transforms {
@@ -1995,6 +2104,34 @@ fn comp_reads_pixels(ctx: &EvalCtx) -> bool {
         })
     }
     ctx.comp.layers.iter().any(|l| group(&l.props, false))
+}
+
+/// Destination subpixel phase `[px, py)` in `[0, 1)` when `m` is an axis-aligned positive uniform
+/// scale whose scaled step matches `buf_scale`.
+fn axis_aligned_phase(opts_scale: f64, m: effectcraft_geom::Mat3, buf_scale: f64) -> Option<[f64; 2]> {
+    if m.0[0][1].abs() > 1e-6
+        || m.0[1][0].abs() > 1e-6
+        || m.0[2][0].abs() > 1e-9
+        || m.0[2][1].abs() > 1e-9
+        || (m.0[2][2] - 1.0).abs() > 1e-9
+    {
+        return None;
+    }
+    let sx = m.0[0][0];
+    let sy = m.0[1][1];
+    if !sx.is_finite() || !sy.is_finite() || sx <= 1e-6 || (sx - sy).abs() > 1e-6 {
+        return None;
+    }
+    if (buf_scale - opts_scale * sx).abs() > 1e-5 * buf_scale.max(1.0) {
+        return None;
+    }
+    let snap = |v: f64| {
+        let f = (opts_scale * v).rem_euclid(1.0);
+        if f < 1e-6 || (1.0 - f) < 1e-6 { 0.0 } else { f }
+    };
+    let px = snap(m.0[0][2]);
+    let py = snap(m.0[1][2]);
+    (px.is_finite() && py.is_finite()).then_some([px, py])
 }
 
 /// Snap cells can be finer than 1/16 unit: preserve every coordinate bit so visible

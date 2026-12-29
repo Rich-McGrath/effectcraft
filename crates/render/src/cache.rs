@@ -47,6 +47,8 @@ pub struct LayerCache {
     virtual_id: Mutex<Option<SharedVirtualFileId>>,
     /// While set, inserts are dropped (see [`LayerCache::set_gate`]).
     gate: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
+    /// Bumped on [`LayerCache::clear`] so downstream GPU-resident caches invalidate cleanly.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 struct Entry {
@@ -201,7 +203,13 @@ impl LayerCache {
             store: Mutex::new(None),
             virtual_id: Mutex::new(None),
             gate: Mutex::new(None),
+            generation: std::sync::atomic::AtomicU64::new(0),
         }
+    }
+
+    /// Monotonic generation bumped on [`Self::clear`].
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Drop inserts while `gate` is set. A render whose GPU readbacks are still in flight (the
@@ -453,6 +461,7 @@ impl LayerCache {
     }
 
     pub fn clear(&self) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let Ok(mut g) = self.inner.lock() {
             g.map.clear();
             g.order.clear();
@@ -758,7 +767,8 @@ fn hash_blend_spans(h: &mut KeyHasher, ctx: &EvalCtx, layer: &Layer) {
 /// Mix the collapsed-instance overrides that target `layer` into a cache key. They replace values
 /// without editing the layer, so a key without them would reuse another instance's buffer.
 fn hash_overrides(h: &mut KeyHasher, ctx: &EvalCtx, layer: &Layer) {
-    for o in ctx.property_overrides.iter().filter(|o| o.layer == layer.id) {
+    for o in ctx.property_overrides.iter().filter(|o| (o.comp.is_none() || o.comp == Some(ctx.comp_id)) && o.layer == layer.id) {
+        o.comp.hash(h);
         o.prop.hash(h);
         o.font.hash(h);
         hash_debug(h, &o.value);
@@ -770,7 +780,8 @@ fn hash_overrides(h: &mut KeyHasher, ctx: &EvalCtx, layer: &Layer) {
             hash_debug(h, &o.value_at_layer_time(prop, layer.layer_time(ctx.time)));
         }
     }
-    for m in ctx.media_overrides.iter().filter(|m| m.layer == layer.id) {
+    for m in ctx.media_overrides.iter().filter(|m| (m.comp.is_none() || m.comp == Some(ctx.comp_id)) && m.layer == layer.id) {
+        m.comp.hash(h);
         m.item.hash(h);
     }
 }
@@ -896,6 +907,30 @@ pub(super) enum EffectScope {
     Footprint,
 }
 
+/// Cache key for a layer's mask matte alone (independent of its source or effects): lets a
+/// GPU-rendered precomp apply its masks on the device without re-rasterising static masks.
+pub fn mask_only_key(ctx: &EvalCtx, layer: &Layer, size: (u32, u32), scale: f64, draft: bool, blur: bool) -> Option<u64> {
+    let masks = layer.masks()?;
+    let mut h = KeyHasher(0x6d61_736b_5f6b_6579);
+    ctx.comp_id.hash(&mut h);
+    layer.id.hash(&mut h);
+    size.hash(&mut h);
+    scale.to_bits().hash(&mut h);
+    draft.hash(&mut h);
+    blur.hash(&mut h);
+    ctx.comp.enable_motion_blur.hash(&mut h);
+    ctx.comp.shutter_angle.to_bits().hash(&mut h);
+    ctx.comp.shutter_phase.to_bits().hash(&mut h);
+    ctx.comp.motion_blur_samples.hash(&mut h);
+    hash_overrides(&mut h, ctx, layer);
+    hash_debug(&mut h, masks);
+    hash_values(&mut h, ctx, layer, masks);
+    if mask_motion_blur(layer, blur) {
+        layer.layer_time(ctx.time).0.hash(&mut h);
+    }
+    Some(h.finish())
+}
+
 /// Cache key for an adjustment layer's footprint (its source through its masks, see
 /// `Renderer::adjustment_footprint`): the GPU compositor then uploads it once, not every frame.
 pub fn footprint_key(ctx: &EvalCtx, layer: &Layer, scale: f64, draft: bool, blur: bool) -> Option<u64> {
@@ -926,7 +961,13 @@ fn key_any(ctx: &EvalCtx, layer: &Layer, scale: f64, draft: bool, blur: bool, fo
             let ItemKind::Solid(s) = &it.kind else { return None };
             hash_debug(&mut h, s);
         }
-        LayerSource::Text | LayerSource::Shape => {}
+        LayerSource::Text => {
+            // Package-local private fonts must partition the in-memory layer cache so two
+            // templates with colliding family names never reuse each other's text rasterizations.
+            let font_scope = ctx.fonts.map(|f| f.id()).filter(|&id| id != 0).or_else(effectcraft_text::fonts::active_scope_id).unwrap_or(0);
+            font_scope.hash(&mut h);
+        }
+        LayerSource::Shape => {}
         LayerSource::Footage { item } if footage || cached_footage(ctx, ctx.media_item(layer, *item)) => {
             let item = ctx.media_item(layer, *item);
             let it = ctx.project.item(item)?;

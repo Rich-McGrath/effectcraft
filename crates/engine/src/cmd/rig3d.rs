@@ -59,6 +59,8 @@ impl Env {
             property_overrides: &[],
             media_overrides: &[],
             reads: None,
+            fonts: None,
+            cancel: None,
         }
     }
 }

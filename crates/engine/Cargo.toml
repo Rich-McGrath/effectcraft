@@ -9,7 +9,11 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+mogrt = ["effectcraft-aep/mogrt", "dep:craft-mogrt"]
+
 [dependencies]
+craft-mogrt = { path = "../../../wave2-pinned/crates/mogrt", optional = true, default-features = false }
 craft-doc = { workspace = true }
 craft-docpath = { workspace = true }
 effectcraft-time = { workspace = true }

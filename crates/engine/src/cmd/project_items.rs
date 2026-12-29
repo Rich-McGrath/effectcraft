@@ -330,15 +330,23 @@ fn remap_controls(
     let uid = |u: &mut effectcraft_project::Uid| *u = uids.get(u).copied().unwrap_or(*u);
     for c in controls {
         match &mut c.kind {
-            EgKind::Property { layer: l, prop, links } => {
-                layer(l);
-                uid(prop);
+            EgKind::Property { comp, layer: l, prop, links } => {
+                if comp.is_none() {
+                    layer(l);
+                    uid(prop);
+                }
                 for k in links {
-                    layer(&mut k.layer);
-                    uid(&mut k.prop);
+                    if k.comp.is_none() {
+                        layer(&mut k.layer);
+                        uid(&mut k.prop);
+                    }
                 }
             }
-            EgKind::Media { layer: l } => layer(l),
+            EgKind::Media { comp, layer: l } => {
+                if comp.is_none() {
+                    layer(l);
+                }
+            }
             EgKind::Group { children } => remap_controls(children, layers, uids),
             EgKind::Mirror { .. } | EgKind::Comment { .. } => {}
         }

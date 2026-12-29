@@ -232,6 +232,8 @@ fn position_now(s: &Session, layer: u64) -> [f64; 2] {
         property_overrides: &[],
         media_overrides: &[],
         reads: None,
+        fonts: None,
+        cancel: None,
     };
     let v = ctx.value(l, l.props.prop("transform/position").unwrap()).components();
     [v[0], v[1]]

@@ -123,7 +123,7 @@ fn a_collapsed_particle_producer_follows_the_instance_override_history() {
             controls: vec![EgControl {
                 id: 1,
                 name: "Producer".into(),
-                kind: EgKind::Property { layer: layer_id, prop: producer_uid, links: vec![] },
+                kind: EgKind::Property { comp: None, layer: layer_id, prop: producer_uid, links: vec![] },
                 as_type: None,
             }],
             ..Default::default()
@@ -197,7 +197,7 @@ fn an_animated_collapsed_text_override_changes_the_nested_layer_cache_key() {
     let source_uid = layer.props.prop("text/sourceText").unwrap().uid;
     inner.layers = vec![layer].into();
     inner.essential = Some(EssentialGraphics {
-        controls: vec![EgControl { id: 1, name: "Text".into(), kind: EgKind::Property { layer: layer_id, prop: source_uid, links: vec![] }, as_type: None }],
+        controls: vec![EgControl { id: 1, name: "Text".into(), kind: EgKind::Property { comp: None, layer: layer_id, prop: source_uid, links: vec![] }, as_type: None }],
         ..Default::default()
     });
     let inner_id = p.add_item("Inner", Label::Sandstone, None, ItemKind::Comp(inner.into()));
@@ -309,10 +309,12 @@ fn referenced_layer_overrides_change_the_owner_cache_key() {
             property_overrides: overrides,
             media_overrides: &[],
             reads: None,
+            fonts: None,
+            cancel: None,
         };
         crate::cache::layer_key(&ctx, b, 1.0, false, false)
     };
-    let override_at = |value: f64, keys: Vec<Keyframe>| [crate::PropertyOverride { layer: aid, prop: opacity, value: Value::Scalar(value), keys, font: false }];
+    let override_at = |value: f64, keys: Vec<Keyframe>| [crate::PropertyOverride { comp: None, layer: aid, prop: opacity, value: Value::Scalar(value), keys, font: false }];
     let (opaque, half) = (key(&override_at(100.0, vec![])), key(&override_at(50.0, vec![])));
     assert!(opaque.is_some(), "the owner is cacheable");
     assert_ne!(opaque, half, "A's static override changes B's key");

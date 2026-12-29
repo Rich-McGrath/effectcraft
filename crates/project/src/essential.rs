@@ -48,10 +48,12 @@ pub struct EgControl {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum EgKind {
-    /// A property of a layer of the comp. `links`: further properties the control drives
-    /// (they follow the main property in the comp and take the instance's value in every
-    /// instance).
+    /// A property of a layer of the comp (or a nested composition when `comp` is `Some`).
+    /// `links`: further properties the control drives (they follow the main property in the comp
+    /// and take the instance's value in every instance).
     Property {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comp: Option<ItemId>,
         layer: LayerId,
         prop: Uid,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -61,7 +63,11 @@ pub enum EgKind {
     /// panel; one value, editing either edits both, in the comp and in every instance).
     Mirror { of: u64 },
     /// Media Replacement: the footage of a footage layer can be swapped per instance.
-    Media { layer: LayerId },
+    Media {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comp: Option<ItemId>,
+        layer: LayerId,
+    },
     /// A text note shown in the panel.
     Comment { text: String },
     /// A named, collapsible group of controls.
@@ -74,6 +80,8 @@ pub enum EgKind {
 /// A further property driven by a property control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EgLink {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comp: Option<ItemId>,
     pub layer: LayerId,
     pub prop: Uid,
 }
@@ -239,7 +247,7 @@ impl EssentialGraphics {
     /// The property control a property drives: its main property or one of its links.
     pub fn driver_of(&self, layer: LayerId, prop: Uid) -> Option<&EgControl> {
         self.flat().into_iter().find(|c| match &c.kind {
-            EgKind::Property { layer: l, prop: p, links } => (*l == layer && *p == prop) || links.iter().any(|k| k.layer == layer && k.prop == prop),
+            EgKind::Property { layer: l, prop: p, links, .. } => (*l == layer && *p == prop) || links.iter().any(|k| k.layer == layer && k.prop == prop),
             _ => false,
         })
     }
@@ -269,7 +277,17 @@ impl EgKind {
     /// Every property a property control drives: the main one, then the links.
     pub fn targets(&self) -> Vec<(LayerId, Uid)> {
         match self {
-            EgKind::Property { layer, prop, links } => std::iter::once((*layer, *prop)).chain(links.iter().map(|k| (k.layer, k.prop))).collect(),
+            EgKind::Property { layer, prop, links, .. } => std::iter::once((*layer, *prop)).chain(links.iter().map(|k| (k.layer, k.prop))).collect(),
+            _ => vec![],
+        }
+    }
+
+    /// Every `(comp, layer, prop)` a property control drives, resolving `None` to `panel`.
+    pub fn targets_in(&self, panel: ItemId) -> Vec<(ItemId, LayerId, Uid)> {
+        match self {
+            EgKind::Property { comp, layer, prop, links } => {
+                std::iter::once((comp.unwrap_or(panel), *layer, *prop)).chain(links.iter().map(|k| (k.comp.unwrap_or(panel), k.layer, k.prop))).collect()
+            }
             _ => vec![],
         }
     }
@@ -355,23 +373,25 @@ pub fn assign_instance_ids(project: &mut Project) {
 /// The source property a control exposes, in `project` (a mirror's: its master's main
 /// property).
 pub fn source_prop<'a>(project: &'a Project, comp: ItemId, c: &EgControl) -> Option<(&'a Layer, &'a Property)> {
-    let (layer, prop) = match c.kind {
-        EgKind::Property { layer, prop, .. } => (layer, prop),
+    let (target_comp, layer, prop) = match c.kind {
+        EgKind::Property { comp: c_id, layer, prop, .. } => (c_id.unwrap_or(comp), layer, prop),
         EgKind::Mirror { .. } => match project.comp(comp)?.essential.as_ref()?.resolve(c.id)?.kind {
-            EgKind::Property { layer, prop, .. } => (layer, prop),
+            EgKind::Property { comp: c_id, layer, prop, .. } => (c_id.unwrap_or(comp), layer, prop),
             _ => return None,
         },
         _ => return None,
     };
-    let l = project.comp(comp)?.layer(layer)?;
+    let l = project.comp(target_comp)?.layer(layer)?;
     Some((l, l.props.find(prop)?))
 }
 
 /// The linked properties of a property control that exist in `project`: (layer, property).
 pub fn linked_props<'a>(project: &'a Project, comp: ItemId, c: &EgControl) -> Vec<(&'a Layer, &'a Property)> {
-    let Some(cm) = project.comp(comp) else { return vec![] };
     match &c.kind {
-        EgKind::Property { links, .. } => links.iter().filter_map(|k| cm.layer(k.layer).and_then(|l| l.props.find(k.prop).map(|p| (l, p)))).collect(),
+        EgKind::Property { links, .. } => links
+            .iter()
+            .filter_map(|k| project.comp(k.comp.unwrap_or(comp)).and_then(|cm| cm.layer(k.layer)).and_then(|l| l.props.find(k.prop).map(|p| (l, p))))
+            .collect(),
         _ => vec![],
     }
 }
@@ -389,26 +409,25 @@ fn sync_links(before: &Project, p: &mut Project) {
     for cid in ids {
         let Some(comp) = p.comp(cid) else { continue };
         let Some(eg) = &comp.essential else { continue };
-        let old = before.comp(cid);
-        let mut writes: Vec<(LayerId, Uid, Value, Vec<crate::Keyframe>)> = vec![];
+        let mut writes: Vec<(ItemId, LayerId, Uid, Value, Vec<crate::Keyframe>)> = vec![];
         for c in eg.flat() {
-            let targets = c.kind.targets();
+            let targets = c.kind.targets_in(cid);
             // Font controls take only the font: they never drive whole values.
             if targets.len() < 2 || c.as_type == Some(ControlType::Font) {
                 continue;
             }
-            let get = |cm: &crate::Comp, (l, u): (LayerId, Uid)| cm.layer(l).and_then(|l| l.props.find(u).cloned());
-            let changed = |t: (LayerId, Uid)| match (get(comp, t), old.and_then(|o| get(o, t))) {
+            let get = |proj: &Project, (tc, l, u): (ItemId, LayerId, Uid)| proj.comp(tc).and_then(|cm| cm.layer(l)).and_then(|l| l.props.find(u).cloned());
+            let changed = |t: (ItemId, LayerId, Uid)| match (get(p, t), get(before, t)) {
                 (Some(a), Some(b)) => a.value != b.value || a.keys != b.keys,
                 _ => false,
             };
             // The edited property leads (the main one when several changed).
             let lead = targets.iter().copied().find(|t| changed(*t)).filter(|t| !changed(targets[0]) || *t == targets[0]).unwrap_or(targets[0]);
-            let Some(src_l) = comp.layer(lead.0) else { continue };
-            let Some(src) = src_l.props.find(lead.1) else { continue };
+            let Some(src_l) = p.comp(lead.0).and_then(|cm| cm.layer(lead.1)) else { continue };
+            let Some(src) = src_l.props.find(lead.2) else { continue };
             for k in targets.iter().filter(|t| **t != lead) {
-                let Some(l) = comp.layer(k.0) else { continue };
-                let Some(dst) = l.props.find(k.1) else { continue };
+                let Some(l) = p.comp(k.0).and_then(|cm| cm.layer(k.1)) else { continue };
+                let Some(dst) = l.props.find(k.2) else { continue };
                 if !linkable(src, dst) {
                     continue;
                 }
@@ -422,16 +441,15 @@ fn sync_links(before: &Project, p: &mut Project) {
                     })
                     .collect();
                 if dst.value != src.value || dst.keys != keys {
-                    writes.push((k.0, k.1, src.value.clone(), keys));
+                    writes.push((k.0, k.1, k.2, src.value.clone(), keys));
                 }
             }
         }
         if writes.is_empty() {
             continue;
         }
-        let Some(c) = p.comp_mut(cid) else { continue };
-        for (lid, uid, v, keys) in writes {
-            if let Some(pr) = c.layer_mut(lid).and_then(|l| l.props.find_mut(uid)) {
+        for (tc, lid, uid, v, keys) in writes {
+            if let Some(pr) = p.comp_mut(tc).and_then(|c| c.layer_mut(lid)).and_then(|l| l.props.find_mut(uid)) {
                 pr.value = v;
                 pr.keys = keys;
             }
@@ -441,8 +459,8 @@ fn sync_links(before: &Project, p: &mut Project) {
 
 /// The footage item a media control shows by default (the layer's own source).
 pub fn source_media(project: &Project, comp: ItemId, c: &EgControl) -> Option<ItemId> {
-    let EgKind::Media { layer } = c.kind else { return None };
-    match project.comp(comp)?.layer(layer)?.source {
+    let EgKind::Media { comp: target_comp, layer } = c.kind else { return None };
+    match project.comp(target_comp.unwrap_or(comp))?.layer(layer)?.source {
         LayerSource::Footage { item } => Some(item),
         _ => None,
     }
@@ -728,7 +746,6 @@ pub struct Override {
 pub fn with_overrides(project: &Project, comp: ItemId, overrides: &[Override]) -> Option<Project> {
     let eg = project.comp(comp)?.essential.clone()?;
     let mut p = project.clone();
-    let c = p.comp_mut(comp)?;
     let mut any = false;
     // Whole values first, then Font controls (which change only the font of whatever text the
     // instance shows). A mirror acts as its master control.
@@ -738,8 +755,8 @@ pub fn with_overrides(project: &Project, comp: ItemId, overrides: &[Override]) -
         let Some(ctl) = eg.resolve(o.control) else { continue };
         match &ctl.kind {
             EgKind::Property { .. } if ctl.as_type == Some(ControlType::Font) => {
-                for (layer, prop) in ctl.kind.targets() {
-                    if let Some(pr) = c.layer_mut(layer).and_then(|l| l.props.find_mut(prop)) {
+                for (tc, layer, prop) in ctl.kind.targets_in(comp) {
+                    if let Some(pr) = p.comp_mut(tc).and_then(|c| c.layer_mut(layer)).and_then(|l| l.props.find_mut(prop)) {
                         merge_font(&mut pr.value, &o.value);
                         for k in &mut pr.keys {
                             merge_font(&mut k.value, &o.value);
@@ -749,8 +766,8 @@ pub fn with_overrides(project: &Project, comp: ItemId, overrides: &[Override]) -
                 }
             }
             EgKind::Property { .. } => {
-                for (layer, prop) in ctl.kind.targets() {
-                    if let Some(l) = c.layer_mut(layer) {
+                for (tc, layer, prop) in ctl.kind.targets_in(comp) {
+                    if let Some(l) = p.comp_mut(tc).and_then(|c| c.layer_mut(layer)) {
                         let (start, stretch) = (l.start_time, l.stretch);
                         let Some(pr) = l.props.find_mut(prop) else { continue };
                         // The keys are in nested comp time; the property reads them in this
@@ -762,13 +779,13 @@ pub fn with_overrides(project: &Project, comp: ItemId, overrides: &[Override]) -
                     }
                 }
             }
-            EgKind::Media { layer } => {
+            EgKind::Media { comp: target_comp, layer } => {
                 let item = ItemId(o.value.as_f64().max(0.0) as u64);
                 // Replacement media must be footage.
                 if !matches!(project.item(item).map(|i| &i.kind), Some(ItemKind::Footage(_))) {
                     continue;
                 }
-                if let Some(l) = c.layer_mut(*layer) {
+                if let Some(l) = p.comp_mut(target_comp.unwrap_or(comp)).and_then(|c| c.layer_mut(*layer)) {
                     l.source = LayerSource::Footage { item };
                     any = true;
                 }
@@ -799,16 +816,21 @@ pub fn offset_ids(p: &mut Project, offset: u64) {
                     for c in v {
                         c.id = c.id.saturating_add(o);
                         match &mut c.kind {
-                            EgKind::Property { layer, prop, links } => {
+                            EgKind::Property { comp, layer, prop, links } => {
+                                *comp = comp.map(|i| ItemId(i.0.saturating_add(o)));
                                 *layer = LayerId(layer.0.saturating_add(o));
                                 *prop = prop.saturating_add(o);
                                 for k in links {
+                                    k.comp = k.comp.map(|i| ItemId(i.0.saturating_add(o)));
                                     k.layer = LayerId(k.layer.0.saturating_add(o));
                                     k.prop = k.prop.saturating_add(o);
                                 }
                             }
                             EgKind::Mirror { of } => *of = of.saturating_add(o),
-                            EgKind::Media { layer } => *layer = LayerId(layer.0.saturating_add(o)),
+                            EgKind::Media { comp, layer } => {
+                                *comp = comp.map(|i| ItemId(i.0.saturating_add(o)));
+                                *layer = LayerId(layer.0.saturating_add(o));
+                            }
                             EgKind::Group { children } => go(children, o),
                             EgKind::Comment { .. } => {}
                         }

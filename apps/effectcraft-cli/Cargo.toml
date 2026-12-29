@@ -16,7 +16,7 @@ path = "src/main.rs"
 effectcraft-aep = { workspace = true, features = ["mogrt"] }
 effectcraft-text = { workspace = true }
 craft-mogrt = { path = "../../../wave2-pinned/crates/mogrt", default-features = false }
-effectcraft-engine = { workspace = true }
+effectcraft-engine = { workspace = true, features = ["mogrt"] }
 effectcraft-host = { workspace = true }
 effectcraft-automation = { workspace = true }
 # `mcp`'s closed-app choice and the launcher of the desktop app beside the CLI.

@@ -135,6 +135,7 @@ impl FileExporter {
                     label: job.label.clone(),
                     staged_timeline: job.staged_timeline,
                     storage: job.storage,
+                    fonts: job.fonts,
                     overflow: job.project.render_prefs.overflow_folders.clone(),
                     caches: job.caches.map(|c| effectcraft_export::JobCaches { gpu: &c.gpu, cpu: &c.cpu }),
                     renderer: job.renderer,

@@ -34,9 +34,10 @@ use effectcraft_effects::{Buf, EffectCtx, EffectEnv, EffectHost, LayerPixels, Pa
 use effectcraft_geom::{Mat3, Mat4, vec2};
 use effectcraft_project::{Comp, Footage, FootageKind, FrameBlend, GroupKind, ItemId, ItemKind, Layer, LayerSource, MatteKind, Project, Quality, Sampling};
 pub use effectcraft_raster::Image;
+pub use effectcraft_text::PrivateFonts;
 use effectcraft_raster::{WarpOpts, composite_warp_changed};
 use effectcraft_time::{FrameRate, TICKS_PER_SECOND, Tick};
-pub use eval::{EvalCtx, ExprHost, effect_bounds, source_effect_bounds, source_size};
+pub use eval::{EvalCtx, ExprHost, FrameExprMemo, effect_bounds, source_effect_bounds, source_size};
 use rayon::prelude::*;
 
 mod accel;
@@ -94,6 +95,10 @@ pub struct Renderer<'a> {
     pub profile: Option<&'a std::sync::Mutex<Vec<LayerTiming>>>,
     /// GPU backend used when [`RenderOpts::backend`] asks for it.
     pub accel: Option<&'a dyn Accelerator>,
+    /// Package-local embedded fonts scoped to this render (thread-safe across workers).
+    pub fonts: Option<&'a effectcraft_text::PrivateFonts>,
+    /// Optional cooperative mid-frame cancellation flag checked between layer passes.
+    pub cancel: Option<&'a AtomicBool>,
     /// Current nesting depth (precomp recursion guard).
     depth: usize,
     /// The project's colour pipeline (bit depth, working space, linear blending).

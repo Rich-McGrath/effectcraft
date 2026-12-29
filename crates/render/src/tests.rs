@@ -2581,7 +2581,7 @@ fn collapsed_clip_scene(overridden: bool, copy: bool) -> (Project, ItemId) {
     let (mut inner, mut outer) = (clip_comp(), clip_comp());
     let model = sliding_model(&mut p, &inner, &[(0.0, 0), (3.0, 1)], false);
     let prop = model.props.prop("geometryOptions/animation").unwrap().uid;
-    let kind = EgKind::Property { layer: model.id, prop, links: vec![] };
+    let kind = EgKind::Property { comp: None, layer: model.id, prop, links: vec![] };
     inner.essential = Some(EssentialGraphics { controls: vec![EgControl { id: 1, name: "Clip".into(), kind, as_type: None }], ..Default::default() });
     let mut layers = vec![];
     if copy {

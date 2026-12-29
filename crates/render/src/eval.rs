@@ -35,6 +35,74 @@ pub trait ExprHost: Send + Sync {
     ) -> Result<[f64; 3], String> {
         Err("no expression engine".into())
     }
+    /// Optional per-frame host-request memo guard (active until dropped at frame end).
+    fn begin_frame(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
+        None
+    }
+}
+
+/// Per-frame memoizing wrapper around an [`ExprHost`]: within a single frame render the project
+/// is immutable, so each `(comp, layer, prop, time, overrides)` expression evaluates at most once
+/// instead of being re-run by cache hashing, transform placement, effects, styles, and dependent
+/// expressions.
+pub struct FrameExprMemo<'a> {
+    inner: &'a dyn ExprHost,
+    values: std::sync::Mutex<std::collections::HashMap<(u64, u64, Uid, i64, u64), Result<Value, String>>>,
+    _frame_guard: Option<Box<dyn std::any::Any + Send + Sync>>,
+}
+
+impl<'a> FrameExprMemo<'a> {
+    pub fn new(inner: &'a dyn ExprHost) -> Self {
+        let frame_guard = inner.begin_frame();
+        Self { inner, values: std::sync::Mutex::new(std::collections::HashMap::new()), _frame_guard: frame_guard }
+    }
+}
+
+fn overrides_key(ctx: &EvalCtx) -> u64 {
+    if ctx.property_overrides.is_empty() && ctx.media_overrides.is_empty() {
+        return 0;
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for o in ctx.property_overrides {
+        o.layer.hash(&mut h);
+        o.prop.hash(&mut h);
+        o.font.hash(&mut h);
+        format!("{:?}{:?}", o.value, o.keys).hash(&mut h);
+    }
+    for m in ctx.media_overrides {
+        m.layer.hash(&mut h);
+        m.item.hash(&mut h);
+    }
+    h.finish()
+}
+
+impl ExprHost for FrameExprMemo<'_> {
+    fn eval(&self, ctx: &EvalCtx, layer: &Layer, prop: &Property, value: &Value) -> Result<Value, String> {
+        // Expressions that read pixels via `sampleImage` record read files into `ctx.reads`.
+        if ctx.reads.is_some() && prop.expr.as_ref().is_some_and(|e| e.text.contains("sampleImage")) {
+            return self.inner.eval(ctx, layer, prop, value);
+        }
+        let key = (ctx.comp_id.0, layer.id.0, prop.uid, ctx.time.0, overrides_key(ctx));
+        if let Some(hit) = self.values.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned() {
+            return hit;
+        }
+        // Release the lock before evaluating so nested expression reads can hit or populate the cache.
+        let res = self.inner.eval(ctx, layer, prop, value);
+        let mut g = self.values.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if g.len() < 16_384 {
+            g.insert(key, res.clone());
+        }
+        res
+    }
+
+    fn cycles_through(&self, ctx: &EvalCtx, layer: &Layer, prop: &Property, watched: Uid) -> Option<bool> {
+        self.inner.cycles_through(ctx, layer, prop, watched)
+    }
+
+    fn eval_text_selector(&self, ctx: &EvalCtx, layer: &Layer, prop: &Property, index: usize, total: usize, selector: [f64; 3]) -> Result<[f64; 3], String> {
+        self.inner.eval_text_selector(ctx, layer, prop, index, total, selector)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -56,12 +124,16 @@ pub struct EvalCtx<'a> {
     /// Where the source files of what expressions render (`sampleImage`) are noted: the
     /// renderer's [`Renderer::reads`](crate::Renderer::reads) while rendering.
     pub reads: Option<&'a crate::reads::ReadLog>,
+    /// Package-local embedded fonts scoped to this evaluation context (thread-safe).
+    pub fonts: Option<&'a effectcraft_text::PrivateFonts>,
+    /// Optional cooperative cancellation flag.
+    pub cancel: Option<&'a std::sync::atomic::AtomicBool>,
 }
 
 impl<'a> EvalCtx<'a> {
     /// A context for `comp` at `time` with no expressions, footage, overrides or read log.
     pub fn new(project: &'a Project, comp_id: ItemId, comp: &'a Comp, time: Tick) -> EvalCtx<'a> {
-        EvalCtx { project, comp_id, comp, time, expr: None, footage: None, property_overrides: &[], media_overrides: &[], reads: None }
+        EvalCtx { project, comp_id, comp, time, expr: None, footage: None, property_overrides: &[], media_overrides: &[], reads: None, fonts: None, cancel: None }
     }
     pub fn at(&self, time: Tick) -> EvalCtx<'a> {
         EvalCtx { time, ..*self }
@@ -70,7 +142,12 @@ impl<'a> EvalCtx<'a> {
     /// replaces its value and keyframes, while a Font override merges only the font. The
     /// expression stays on the property and is not evaluated here.
     pub fn effective_property<'p>(&self, layer: &Layer, prop: &'p Property) -> Cow<'p, Property> {
-        let Some(o) = self.property_overrides.iter().rev().find(|o| o.layer == layer.id && o.prop == prop.uid) else {
+        let Some(o) = self
+            .property_overrides
+            .iter()
+            .rev()
+            .find(|o| (o.comp.is_none() || o.comp == Some(self.comp_id)) && o.layer == layer.id && o.prop == prop.uid)
+        else {
             return Cow::Borrowed(prop);
         };
         Cow::Owned(o.effective_property(prop))
@@ -79,7 +156,12 @@ impl<'a> EvalCtx<'a> {
     pub fn value(&self, layer: &Layer, prop: &Property) -> Value {
         // A collapsed precomp instance's Essential Property override replaces the base value;
         // its expression (if any) still runs, and sees the overrides of this context.
-        if let Some(o) = self.property_overrides.iter().rev().find(|o| o.layer == layer.id && o.prop == prop.uid) {
+        if let Some(o) = self
+            .property_overrides
+            .iter()
+            .rev()
+            .find(|o| (o.comp.is_none() || o.comp == Some(self.comp_id)) && o.layer == layer.id && o.prop == prop.uid)
+        {
             let v = o.value_at_layer_time(prop, layer.layer_time(self.time));
             if prop.has_expression()
                 && let Some(h) = self.expr
@@ -109,7 +191,7 @@ impl<'a> EvalCtx<'a> {
             .property_overrides
             .iter()
             .rev()
-            .find(|o| o.layer == layer.id && o.prop == prop.uid)
+            .find(|o| (o.comp.is_none() || o.comp == Some(self.comp_id)) && o.layer == layer.id && o.prop == prop.uid)
             .map_or_else(|| prop.value_at(lt), |o| o.value_at_layer_time(prop, lt));
         if prop.has_expression()
             && let Some(h) = self.expr
@@ -278,7 +360,11 @@ impl<'a> EvalCtx<'a> {
     }
     /// The footage item a layer uses, honouring this instance's Media Replacement override.
     pub fn media_item(&self, layer: &Layer, item: ItemId) -> ItemId {
-        self.media_overrides.iter().rev().find(|m| m.layer == layer.id).map_or(item, |m| m.item)
+        self.media_overrides
+            .iter()
+            .rev()
+            .find(|m| (m.comp.is_none() || m.comp == Some(self.comp_id)) && m.layer == layer.id)
+            .map_or(item, |m| m.item)
     }
 
     /// Size of a layer's source in layer pixels, honouring Media Replacement.

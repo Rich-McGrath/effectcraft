@@ -587,6 +587,8 @@ impl<'a> Cx<'a> {
         }
         r.expr = self.job.expr;
         r.accel = self.job.accel;
+        r.fonts = self.job.options.fonts;
+        r.cancel = self.job.options.stop;
         r.cache = Some(self.caches.of(on));
         r.object_matte_warning = self.job.options.object_matte_warning.or(Some(&self.object_matte_warning));
         r

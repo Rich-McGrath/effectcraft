@@ -182,6 +182,7 @@ fn prerender(
         project: &q,
         footage: cx.footage.as_ref(),
         expr: cx.expr.as_deref(),
+        fonts: None,
         staged_timeline: true,
         accel: effectcraft_render::passes::for_blocking_export(cx.accel.as_deref()),
         item: &item,

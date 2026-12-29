@@ -344,6 +344,8 @@ fn value(s: &effectcraft_engine::Session, l: u64, path: &str) -> effectcraft_eng
         property_overrides: &[],
         media_overrides: &[],
         reads: None,
+        fonts: None,
+        cancel: None,
     };
     ctx.value(layer, layer.props.prop(path).unwrap())
 }
@@ -604,6 +606,8 @@ fn stereo_rig_expressions_follow_the_master_camera() {
             property_overrides: &[],
             media_overrides: &[],
             reads: None,
+            fonts: None,
+            cancel: None,
         };
         ctx.value(layer, layer.props.prop(path).unwrap()).as_vec3()
     };
@@ -697,6 +701,7 @@ fn staged_timeline_movie_fits_its_exact_size_and_fails_one_byte_under() {
         project: &s.project,
         footage: &effectcraft_engine::render::NoFootage,
         expr: None,
+        fonts: None,
         staged_timeline: true,
         accel: None,
         item: &item,
@@ -735,6 +740,7 @@ fn staged_timeline_movie_keeps_render_error_when_the_diagnostic_does_not_fit() {
         project: &project,
         footage: &effectcraft_engine::render::NoFootage,
         expr: None,
+        fonts: None,
         staged_timeline: true,
         accel: None,
         item: &item,

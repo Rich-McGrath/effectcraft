@@ -192,7 +192,18 @@ impl Session {
         let p = dir.join(m.file_name);
         match std::fs::metadata(&p) {
             Ok(md) => Ok((md.len() == m.size).then_some(p)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // On Windows, `GetFileAttributesW` can report `ERROR_PATH_NOT_FOUND` for a child
+                // path under an invalid or overlong directory name instead of the parent's error.
+                for anc in [Some(dir.as_path()), dir.parent()].into_iter().flatten() {
+                    if let Err(ae) = std::fs::metadata(anc)
+                        && ae.kind() != std::io::ErrorKind::NotFound
+                    {
+                        return Err((p, ae));
+                    }
+                }
+                Ok(None)
+            }
             Err(e) => Err((p, e)),
         }
     }

@@ -22,9 +22,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use effectcraft_keyframe::{BaselineOption, CharStyle, Composer, Direction, Justify, Kerning, ParaStyle, TextDoc};
-pub use fonts::{FaceId, Resolved, families, resolve};
+pub use fonts::{FaceId, PrivateFonts, Resolved, families, resolve, resolve_with};
 use kurbo::{Affine, BezPath, Point};
-pub use layout::{Align, Caps, Glyph, Layout, Line, ParagraphStyle, Script, TextStyle, layout as layout_text, layout_rich, measure};
+pub use layout::{
+    Align, Caps, Glyph, Layout, Line, ParagraphStyle, Script, TextStyle, layout as layout_text, layout_rich, layout_rich_with, layout_with as layout_text_with,
+    measure,
+};
 use selectors::BasedOn;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -226,6 +229,11 @@ const ROT90: Affine = Affine::new([0.0, 1.0, -1.0, 0.0, 0.0, 0.0]);
 /// baseline (left), its centre (centre) or end (right). Paragraph text fills `box_size` from
 /// `box_pos`. Vertical text runs down from the origin (point) or the box's top-right corner.
 pub fn layout_doc(doc: &TextDoc) -> TextLayout {
+    layout_doc_with(None, doc)
+}
+
+/// [`layout_doc`], resolving faces against an explicit [`PrivateFonts`] scope (thread-safe).
+pub fn layout_doc_with(private: Option<&PrivateFonts>, doc: &TextDoc) -> TextLayout {
     let text = doc.text.as_str();
     let byte_of_char: Vec<usize> = text.char_indices().map(|(b, _)| b).chain(std::iter::once(text.len())).collect();
     let nchars = byte_of_char.len() - 1;
@@ -243,7 +251,7 @@ pub fn layout_doc(doc: &TextDoc) -> TextLayout {
     }
     let width = doc.box_size.map(|b| if doc.vertical { b[1] } else { b[0] } as f32);
     let paras: Vec<ParagraphStyle> = doc.paras().iter().map(|p| paragraph_style(p, width)).collect();
-    let lay = layout::layout_rich(text, &runs, &paras);
+    let lay = layout::layout_rich_with(private, text, &runs, &paras);
     let to_layer = match (doc.vertical, doc.box_size) {
         (false, Some(_)) => Affine::translate((doc.box_pos[0], doc.box_pos[1])),
         (false, None) => Affine::IDENTITY,
@@ -535,8 +543,13 @@ impl TextLayout {
 /// Outline (origin on the baseline) and advance of a single character in a character style:
 /// used by Character Offset / Character Value substitutions.
 pub fn char_glyph_style(s: &CharStyle, ch: char) -> (BezPath, f64) {
+    char_glyph_style_with(None, s, ch)
+}
+
+/// [`char_glyph_style`], resolving faces against an explicit [`PrivateFonts`] scope.
+pub fn char_glyph_style_with(private: Option<&PrivateFonts>, s: &CharStyle, ch: char) -> (BezPath, f64) {
     let style = text_style(s);
-    let lay = layout_text(&ch.to_string(), &style, &ParagraphStyle::default());
+    let lay = layout_text_with(private, &ch.to_string(), &style, &ParagraphStyle::default());
     let Some(g) = lay.glyphs.first() else { return (BezPath::new(), 0.0) };
     let adv = lay.lines.first().map(|l| l.width as f64).unwrap_or(0.0);
     (Affine::translate((-(g.x as f64), 0.0)) * glyph_outline(g), adv)
