@@ -40,7 +40,7 @@ use rayon::prelude::*;
 use crate::eval::EvalCtx;
 
 /// Largest padding (buffer pixels) styles may add on each side.
-const MAX_PAD: f64 = 2048.0;
+pub const MAX_PAD: f64 = 2048.0;
 
 /// A styled layer: exterior passes (bottom first, each with its blend mode) and the body.
 #[derive(Clone, Debug)]
@@ -261,81 +261,81 @@ pub fn pass_blends(ctx: &EvalCtx, layer: &Layer) -> Vec<PassBlend> {
 
 // Evaluated styles
 
-struct Shadow {
-    mode: BlendMode,
-    color: [f32; 3],
-    opacity: f32,
-    offset: [f64; 2],
-    spread: f64,
-    size: f64,
-    noise: f32,
-    knocks_out: bool,
+pub struct Shadow {
+    pub mode: BlendMode,
+    pub color: [f32; 3],
+    pub opacity: f32,
+    pub offset: [f64; 2],
+    pub spread: f64,
+    pub size: f64,
+    pub noise: f32,
+    pub knocks_out: bool,
 }
 
-struct Glow {
-    mode: BlendMode,
-    opacity: f32,
-    noise: f32,
-    gradient: Option<Gradient>,
-    color: [f32; 3],
-    precise: bool,
-    center: bool,
-    spread: f64,
-    size: f64,
-    range: f64,
-    jitter: f32,
+pub struct Glow {
+    pub mode: BlendMode,
+    pub opacity: f32,
+    pub noise: f32,
+    pub gradient: Option<Gradient>,
+    pub color: [f32; 3],
+    pub precise: bool,
+    pub center: bool,
+    pub spread: f64,
+    pub size: f64,
+    pub range: f64,
+    pub jitter: f32,
 }
 
-struct Bevel {
-    style: u32,
-    technique: u32,
-    depth: f64,
-    down: bool,
-    size: f64,
-    soften: f64,
-    angle: f64,
-    altitude: f64,
-    hl: (BlendMode, [f32; 3], f32),
-    sh: (BlendMode, [f32; 3], f32),
+pub struct Bevel {
+    pub style: u32,
+    pub technique: u32,
+    pub depth: f64,
+    pub down: bool,
+    pub size: f64,
+    pub soften: f64,
+    pub angle: f64,
+    pub altitude: f64,
+    pub hl: (BlendMode, [f32; 3], f32),
+    pub sh: (BlendMode, [f32; 3], f32),
 }
 
-struct Satin {
-    mode: BlendMode,
-    color: [f32; 3],
-    opacity: f32,
-    offset: [f64; 2],
-    size: f64,
-    invert: bool,
+pub struct Satin {
+    pub mode: BlendMode,
+    pub color: [f32; 3],
+    pub opacity: f32,
+    pub offset: [f64; 2],
+    pub size: f64,
+    pub invert: bool,
 }
 
-struct Overlay {
-    mode: BlendMode,
-    color: [f32; 3],
-    opacity: f32,
+pub struct Overlay {
+    pub mode: BlendMode,
+    pub color: [f32; 3],
+    pub opacity: f32,
 }
 
-struct GradOverlay {
-    mode: BlendMode,
-    opacity: f32,
-    gradient: Gradient,
-    angle: f64,
-    style: u32,
-    reverse: bool,
-    align: bool,
-    scale: f64,
-    offset: [f64; 2],
+pub struct GradOverlay {
+    pub mode: BlendMode,
+    pub opacity: f32,
+    pub gradient: Gradient,
+    pub angle: f64,
+    pub style: u32,
+    pub reverse: bool,
+    pub align: bool,
+    pub scale: f64,
+    pub offset: [f64; 2],
 }
 
-struct Stroke {
-    mode: BlendMode,
-    color: [f32; 3],
-    size: f64,
-    opacity: f32,
-    position: u32,
+pub struct Stroke {
+    pub mode: BlendMode,
+    pub color: [f32; 3],
+    pub size: f64,
+    pub opacity: f32,
+    pub position: u32,
 }
 
 impl Stroke {
-    fn radii(&self, s: f64) -> (f32, f32) {
+    pub fn radii(&self, s: f64) -> (f32, f32) {
         let size = (self.size * s) as f32;
         match self.position {
             1 => (0.0, size),
@@ -346,27 +346,27 @@ impl Stroke {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StrokeOutside {
+pub enum StrokeOutside {
     InBody,
     Pass,
 }
 
 #[derive(Default)]
-struct Styles {
-    drop: Option<Shadow>,
-    inner_shadow: Option<Shadow>,
-    outer_glow: Option<Glow>,
-    inner_glow: Option<Glow>,
-    bevel: Option<Bevel>,
-    satin: Option<Satin>,
-    color: Option<Overlay>,
-    gradient: Option<GradOverlay>,
-    stroke: Option<Stroke>,
-    layer_mode: BlendMode,
+pub struct Styles {
+    pub drop: Option<Shadow>,
+    pub inner_shadow: Option<Shadow>,
+    pub outer_glow: Option<Glow>,
+    pub inner_glow: Option<Glow>,
+    pub bevel: Option<Bevel>,
+    pub satin: Option<Satin>,
+    pub color: Option<Overlay>,
+    pub gradient: Option<GradOverlay>,
+    pub stroke: Option<Stroke>,
+    pub layer_mode: BlendMode,
 }
 
 impl Styles {
-    fn stroke_outside(&self) -> Option<(&Stroke, StrokeOutside)> {
+    pub fn stroke_outside(&self) -> Option<(&Stroke, StrokeOutside)> {
         let sk = self.stroke.as_ref().filter(|sk| sk.radii(1.0).0 > 0.0)?;
         let pass = stroke_outside_pass(sk.mode, sk.size, sk.position, self.layer_mode).is_some();
         Some((sk, if pass { StrokeOutside::Pass } else { StrokeOutside::InBody }))
@@ -383,7 +383,7 @@ fn offset(angle: f64, distance: f64) -> [f64; 2] {
     [-distance * a.cos(), distance * a.sin()]
 }
 
-fn evaluate(ctx: &EvalCtx, layer: &Layer, g: &PropGroup) -> Styles {
+pub fn evaluate(ctx: &EvalCtx, layer: &Layer, g: &PropGroup) -> Styles {
     let mut s = Styles::default();
     for sg in g.groups().filter(|x| x.enabled) {
         let f = |m: &str, d: f64| ctx.f(layer, sg, m, d);
@@ -493,7 +493,7 @@ fn evaluate(ctx: &EvalCtx, layer: &Layer, g: &PropGroup) -> Styles {
 }
 
 /// Layer-space margin the styles reach beyond the content.
-fn reach(s: &Styles) -> f64 {
+pub fn reach(s: &Styles) -> f64 {
     let soft = |size: f64| size * 1.6;
     let mut r: f64 = 0.0;
     if let Some(d) = &s.drop {
@@ -885,11 +885,23 @@ pub fn render(ctx: &EvalCtx, layer: &Layer, content: &Buf, layer_size: [f64; 2])
 fn gradient_frame(go: &GradOverlay, buf: &Buf, alpha: &Plane, layer_size: [f64; 2]) -> (f64, f64, f64, f64) {
     let s = buf.scale;
     let (x0, y0, x1, y1) = if go.align {
-        let img = Image { width: alpha.w as u32, height: alpha.h as u32, data: alpha.data.iter().map(|&a| [0.0, 0.0, 0.0, a]).collect() };
-        match img.alpha_bounds() {
-            Some((a, b, c, d)) => (a as f64, b as f64, c as f64, d as f64),
-            None => (0.0, 0.0, 1.0, 1.0),
-        }
+        let scan = |thr: f32| -> Option<(f64, f64, f64, f64)> {
+            let mut b: Option<(usize, usize, usize, usize)> = None;
+            for y in 0..alpha.h {
+                let row = &alpha.data[y * alpha.w..(y + 1) * alpha.w];
+                if let Some(first) = row.iter().position(|&a| a > thr) {
+                    let last = row.iter().rposition(|&a| a > thr).unwrap_or(first);
+                    b = Some(match b {
+                        None => (first, y, last + 1, y + 1),
+                        Some((x0, y0, x1, _)) => (x0.min(first), y0, x1.max(last + 1), y + 1),
+                    });
+                }
+            }
+            b.map(|(a, b, c, d)| (a as f64, b as f64, c as f64, d as f64))
+        };
+        // Exclude ultra-low-alpha blur/glow tails when aligning to the layer body, falling
+        // back to any non-zero alpha for very faint layers.
+        scan(0.5).or_else(|| scan(1e-6)).unwrap_or((0.0, 0.0, 1.0, 1.0))
     } else {
         let (a, b) = buf.to_px([0.0, 0.0]);
         let (c, d) = buf.to_px(layer_size);
@@ -905,27 +917,39 @@ fn bevel(body: &mut Image, mut ring: Option<&mut Image>, alpha: &Plane, d: &Lazy
     let w = alpha.w;
     // Height profile 0..1 and the region the bevel paints.
     let style = bv.style;
-    let mut height = sd.map(|v| match style {
-        0 => (1.0 - v.max(0.0) / size).clamp(0.0, 1.0),
-        2 | 4 => (0.5 - v / (2.0 * size)).clamp(0.0, 1.0),
-        3 => (v.abs() / size).clamp(0.0, 1.0),
-        _ => (-v / size + 0.5 / size).clamp(0.0, 1.0),
-    });
-    // The distance field is exact at pixel centres only; smoothing the profile removes the
-    // stair-steps on diagonal edges that lighting would otherwise amplify. Smooth rounds the
-    // profile over the bevel size; Chisel Hard keeps it crisp, Chisel Soft slightly softer.
-    let sigma = match bv.technique {
-        0 => (size as f64 / 4.0).max(1.0),
-        2 => 1.5,
-        _ => 0.75,
+    let mut height = if bv.technique == 0 && style == 1 {
+        // Photoshop/AE Smooth Inner Bevel blurs the layer alpha directly so the steepest
+        // slope sits right at the edge and tapers cleanly to flat over `size` pixels.
+        let sigma = (size as f64 * 0.42).max(0.5);
+        gauss_plane(alpha, sigma, sigma)
+    } else {
+        let raw = sd.map(|v| match style {
+            0 => (1.0 - v.max(0.0) / size).clamp(0.0, 1.0),
+            2 | 4 => (0.5 - v / (2.0 * size)).clamp(0.0, 1.0),
+            3 => (v.abs() / size).clamp(0.0, 1.0),
+            _ => (-v / size + 0.5 / size).clamp(0.0, 1.0),
+        });
+        let sigma = match bv.technique {
+            0 => (size as f64 * 0.42).max(0.5),
+            2 => 1.5,
+            _ => 0.75,
+        };
+        gauss_plane(&raw, sigma, sigma)
     };
-    height = gauss_plane(&height, sigma, sigma);
     if bv.soften > 0.0 {
         let sg = bv.soften * s / 2.0;
         height = gauss_plane(&height, sg, sg);
     }
     let sign = if bv.down { -1.0 } else { 1.0 };
-    let k = (size as f64 * bv.depth) as f32 * sign;
+    // Smooth's blurred alpha has edge gradient ~1/(2.5*sigma) ~ 1/size, so k = size * depth
+    // gives unit slope at 100% depth; Chisel Hard's linear ramp has uniform slope across the
+    // full bevel width and a shallower AE lighting response.
+    let scale = match bv.technique {
+        1 => (size as f64 * 0.33).max(1.0),
+        2 => (size as f64 * 0.50).max(1.0),
+        _ => size as f64,
+    };
+    let k = (scale * bv.depth) as f32 * sign;
     let (th, al) = (bv.angle.to_radians(), bv.altitude.to_radians());
     let light = [(al.cos() * th.cos()) as f32, (-al.cos() * th.sin()) as f32, al.sin() as f32];
     let flat = light[2];

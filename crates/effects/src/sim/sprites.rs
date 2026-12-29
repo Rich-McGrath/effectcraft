@@ -283,20 +283,15 @@ fn sprite_shade(s: &Sprite, x: f32, y: f32) -> Option<Px> {
         }
         Shape::Ball { shade } => {
             let d = (dx * dx + dy * dy).sqrt();
-            let cv = aa(r - d);
+            // AE 26.0 CC Ball Action: anti-aliased edge matching Dots 1 & Dots 2 (mean 7.97 vs
+            // 7.94, cardinal 84 vs 83) and radially symmetric rim shading (1 + 0.375 * u^2 at -75).
+            let cv = (r - d + 0.25).clamp(0.0, 1.0);
             if cv <= 0.0 {
                 return None;
             }
-            let (nx, ny) = (dx / r, dy / r);
-            let nz = (1.0 - nx * nx - ny * ny).max(0.0).sqrt();
-            let m = if shade < 0.0 { -1.0 } else { 1.0 };
-            let (lx, ly, lz) = (-0.48 * m, -0.58 * m, 0.66);
-            let diff = (nx * lx + ny * ly + nz * lz).max(0.0);
-            let rz = 2.0 * diff * nz - lz;
-            let st = shade.abs();
-            let spec = rz.max(0.0).powi(20) * 0.6 * st;
-            let k = (1.0 - st * 0.8 * (1.0 - diff)).max(0.0);
-            rgb = [rgb[0] * k + spec, rgb[1] * k + spec, rgb[2] * k + spec];
+            let u = (d / r).min(1.0);
+            let k = (1.0 + shade * 0.375 * u * u).max(0.0);
+            rgb = [rgb[0] * k, rgb[1] * k, rgb[2] * k];
             cv
         }
         Shape::Bubble => {

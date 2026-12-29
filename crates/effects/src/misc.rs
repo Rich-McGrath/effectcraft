@@ -42,7 +42,6 @@ fn box_blur(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let radius = (ctx.params.f("radius") * b.scale).max(0.0);
     let r = radius.floor() as usize;
     let frac = (radius - r as f64) as f32;
-    // Fractional radius: blend the two neighbouring integer radii so the result changes continuously (#1939).
     let frac = if frac < 1e-4 { 0.0 } else { frac };
     if r == 0 && frac == 0.0 {
         return b;
@@ -58,17 +57,7 @@ fn box_blur(ctx: &EffectCtx, mut b: Buf) -> Buf {
         b.cover(ctx.layer_size);
     }
     let edge = repeat || ctx.adjustment;
-    let lo = effectcraft_raster::box_blur(&b.img, r * kx as usize, r * ky as usize, it, edge);
-    if frac == 0.0 {
-        b.img = lo;
-        return b;
-    }
-    let hi = effectcraft_raster::box_blur(&b.img, (r + 1) * kx as usize, (r + 1) * ky as usize, it, edge);
-    for ((l, h), o) in lo.data.iter().zip(hi.data.iter()).zip(b.img.data.iter_mut()) {
-        for c in 0..4 {
-            o[c] = l[c] + (h[c] - l[c]) * frac;
-        }
-    }
+    b.img = effectcraft_raster::box_blur_frac(&b.img, radius * kx, radius * ky, it, edge);
     b
 }
 
@@ -137,14 +126,16 @@ fn radial(ctx: &EffectCtx, mut b: Buf) -> Buf {
     b
 }
 
-fn unsharp_core(img: &Image, amount: f32, sigma: f64, threshold: f32) -> Image {
+fn unsharp_core(img: &Image, amount: f32, sigma: f64, threshold: f32, clamp_alpha: bool) -> Image {
     let blurred = gaussian_blur(img, sigma, sigma, true);
     let mut out = img.clone();
     out.data.par_iter_mut().zip(blurred.data.par_iter()).for_each(|(o, bl)| {
+        let hi = o[3].max(0.0);
         for c in 0..3 {
             let d = o[c] - bl[c];
             if d.abs() * 255.0 >= threshold {
-                o[c] = (o[c] + d * amount).max(0.0);
+                let v = (o[c] + d * amount).max(0.0);
+                o[c] = if clamp_alpha { v.min(hi) } else { v };
             }
         }
     });
@@ -153,13 +144,13 @@ fn unsharp_core(img: &Image, amount: f32, sigma: f64, threshold: f32) -> Image {
 
 fn sharpen(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let a = ctx.params.f("amount") as f32 / 50.0;
-    b.img = unsharp_core(&b.img, a, 1.0 * b.scale, 0.0);
+    b.img = unsharp_core(&b.img, a, 1.0 * b.scale, 0.0, !ctx.env.float_depth);
     b
 }
 
 fn unsharp(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let a = ctx.params.f("amount") as f32 / 100.0;
-    b.img = unsharp_core(&b.img, a, (ctx.params.f("radius") * b.scale).max(0.1), ctx.params.f("threshold") as f32);
+    b.img = unsharp_core(&b.img, a, (ctx.params.f("radius") * b.scale).max(0.1), ctx.params.f("threshold") as f32, !ctx.env.float_depth);
     b
 }
 
@@ -294,18 +285,18 @@ fn glow(ctx: &EffectCtx, mut b: Buf) -> Buf {
         // Intensity scales the glow's colour; with the colour channels its coverage stays.
         let g = [g[0] * intensity, g[1] * intensity, g[2] * intensity, if alpha_based { g[3] * intensity } else { g[3] }];
         match mode {
-            // Original on top: the glow shows only where the original is transparent.
-            1 => {
+            // Original on top (0): the glow shows only where the original is transparent.
+            0 => {
                 let k = 1.0 - o[3];
                 for c in 0..4 {
                     o[c] += g[c] * k;
                 }
             }
-            // None: the glow alone.
+            // None (2): the glow alone.
             2 => *o = [g[0], g[1], g[2], g[3]],
-            // Original behind with another Glow Operation: that blend mode.
+            // Original behind (1) with another Glow Operation: that blend mode.
             _ if glow_op != effectcraft_color::BlendMode::Add => *o = effectcraft_color::blend_pixel(glow_op, *o, g, 0.0),
-            // Original behind: add (screen-like add on premultiplied colour; alpha grows by the glow's alpha).
+            // Original behind (1): add (screen-like add on premultiplied colour; alpha grows by the glow's alpha).
             _ => {
                 for c in 0..3 {
                     o[c] += g[c];
@@ -318,10 +309,16 @@ fn glow(ctx: &EffectCtx, mut b: Buf) -> Buf {
     b
 }
 
+/// Gaussian σ for Drop Shadow's Softness (calibrated against AE 26.0 at Softness 20, 40 and 76:
+/// After Effects Softness spans ~5σ). Shared with the GPU path.
+pub fn drop_shadow_sigma(soft: f64) -> f64 {
+    soft * 0.20
+}
+
 /// The margin Drop Shadow asks for around a layer: its Distance and its blur's reach (three
-/// boxes of radius about σ = Softness / 2), both in buffer pixels. Shared with the GPU path.
+/// boxes of radius about σ = Softness / 4), both in buffer pixels. Shared with the GPU path.
 pub fn drop_shadow_pad(dist: f64, soft: f64) -> u32 {
-    ((dist + soft * 1.5).ceil() as u32).saturating_add(2)
+    ((dist + drop_shadow_sigma(soft) * 3.0).ceil() as u32).saturating_add(2)
 }
 
 fn drop_shadow(ctx: &EffectCtx, mut b: Buf) -> Buf {
@@ -354,17 +351,18 @@ fn drop_shadow(ctx: &EffectCtx, mut b: Buf) -> Buf {
             }
         });
     };
+    let sigma = drop_shadow_sigma(soft);
     let mut sh = if soft > 0.0 && !holds_blur {
         // Only the fraction of the move is sampled (into one more column and row); the blur
         // moves the rest.
         let (ix, iy) = (dx.floor(), dy.floor());
         let mut near = Image::new(src.width.saturating_add(1), src.height.saturating_add(1));
         shadow(&mut near, (dx - ix, dy - iy));
-        gaussian_blur_unbounded_at(&near, soft / 2.0, soft / 2.0, [ix as i64, iy as i64], src.width, src.height)
+        gaussian_blur_unbounded_at(&near, sigma, sigma, [ix as i64, iy as i64], src.width, src.height)
     } else {
         let mut sh = Image::new(src.width, src.height);
         shadow(&mut sh, (dx, dy));
-        if soft > 0.0 { gaussian_blur(&sh, soft / 2.0, soft / 2.0, false) } else { sh }
+        if soft > 0.0 { gaussian_blur(&sh, sigma, sigma, false) } else { sh }
     };
     if !only {
         sh.data.par_iter_mut().zip(b.img.data.par_iter()).for_each(|(s, o)| {
@@ -877,7 +875,7 @@ pub fn specs() -> Vec<EffectSpec> {
                 p("threshold", "Glow Threshold", num(60.0), slider(0.0, 100.0, 0.0, 100.0, 1)),
                 p("radius", "Glow Radius", num(10.0), slider(0.0, 1000.0, 0.0, 100.0, 1)),
                 p("intensity", "Glow Intensity", num(1.0), slider(0.0, 255.0, 0.0, 4.0, 1)),
-                p("operation", "Composite Original", Value::Enum(0), popup(&["Behind", "On Top", "None"])),
+                p("operation", "Composite Original", Value::Enum(1), popup(&["On Top", "Behind", "None"])),
                 p("glowOperation", "Glow Operation", Value::Enum(1), popup(&GLOW_OPERATIONS)),
                 p("colors", "Glow Colors", Value::Enum(0), popup(&["Original Colors", "A & B Colors", "Arbitrary Map"])),
                 // Arbitrary Map: "red points | green points | blue points" (Curves format).
@@ -1128,7 +1126,7 @@ mod tests {
         let vals = [("softness", num(softness)), ("opacity", num(100.0)), ("distance", num(dist)), ("direction", num(90.0)), ("shadowOnly", Value::Bool(true))];
         let out = run_fx("ec.perspective.dropshadow", &vals, layer, 0.0, EffectEnv::default());
         assert!(out.offset[0] + f64::from(w) + dist > f64::from(out.img.width), "the move takes the layer past the buffer");
-        let sigma = softness / 2.0;
+        let sigma = drop_shadow_sigma(softness);
         // The Gaussian's share of a `len`-pixel side, at `d` pixels from its centre.
         let share = |len: u32, d: f64| {
             let sum: f64 = (0..len).map(|i| (-((f64::from(i) + 0.5 - f64::from(len) / 2.0 + d) / sigma).powi(2) / 2.0).exp()).sum();
@@ -1148,7 +1146,7 @@ mod tests {
             let vals = [("softness", num(softness)), ("opacity", num(100.0)), ("distance", num(0.0)), ("shadowOnly", Value::Bool(true))];
             let out = run_fx("ec.perspective.dropshadow", &vals, layer, 0.0, EffectEnv::default());
             assert!(out.img.data.iter().flatten().all(|v| v.is_finite()), "softness {softness}");
-            let sigma = softness / 2.0;
+            let sigma = drop_shadow_sigma(softness);
             let share = |len: u32| {
                 let sum: f64 = (0..len).map(|i| (-((f64::from(i) + 0.5 - f64::from(len) / 2.0) / sigma).powi(2) / 2.0).exp()).sum();
                 sum / (sigma * (2.0 * std::f64::consts::PI).sqrt())

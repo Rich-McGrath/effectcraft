@@ -189,8 +189,8 @@ fn ev(c: &Option<Curve>, v: f32) -> f32 {
 
 /// Curves. Each channel's curve is a hidden string parameter (`rgb`, `red`, `green`, `blue`,
 /// `alpha`) holding control points as `"x,y x,y …"` in 0..1 (whitespace or `;` separated,
-/// sorted on load); the default `"0,0 1,1"` is the identity. Colour channels go through the
-/// master RGB curve first, then their own curve.
+/// sorted on load); the default `"0,0 1,1"` is the identity. Colour channels go through their
+/// own R/G/B curve first, then the master RGB curve (matching After Effects' Curves order).
 fn curves(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let [m, r, g, bl, a] = ["rgb", "red", "green", "blue", "alpha"].map(|id| Curve::parse_natural(ctx.params.s(id)));
     if m.is_none() && r.is_none() && g.is_none() && bl.is_none() && a.is_none() {
@@ -198,7 +198,7 @@ fn curves(ctx: &EffectCtx, mut b: Buf) -> Buf {
     }
     let chans = [r, g, bl];
     map_ca(&mut b.img, |c, al| {
-        let o = [0, 1, 2].map(|i| ev(&chans[i], ev(&m, c[i])));
+        let o = [0, 1, 2].map(|i| ev(&m, ev(&chans[i], c[i])));
         (o, ev(&a, al))
     });
     b

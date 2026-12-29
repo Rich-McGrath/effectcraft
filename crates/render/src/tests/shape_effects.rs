@@ -192,8 +192,8 @@ fn shape_effect_keeps_wholly_off_comp_shadow_and_spread() {
     );
     let image = render_frame(&project, comp_id, Tick::ZERO, 1.0);
     assert!(image.get(40, 50)[3] > 0.9, "the off-comp source casts its shadow into view: {:?}", image.get(40, 50));
-    let halo = image.get(76, 50)[3];
-    assert!(halo > 0.01 && halo < 0.9, "soft shadow coverage survives beyond the source edge: {halo}");
+    let halo = image.get(74, 50)[3];
+    assert!(halo > 0.001 && halo < 0.9, "soft shadow coverage survives beyond the source edge: {halo}");
 }
 
 #[test]

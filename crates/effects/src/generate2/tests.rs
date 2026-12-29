@@ -171,10 +171,13 @@ fn beam_3d_perspective_controls_thickness() {
 
 #[test]
 fn lens_flare_brightest_at_center() {
-    let o = run("ec.generate.lensflare", &[], Image::new(64, 64));
+    let o = run("ec.generate.lensflare", &[], Image::filled(64, 64, [0.0, 0.0, 0.0, 1.0]));
     let c = o.img.get(16, 16)[0];
     assert!(c > o.img.get(60, 4)[0]);
     assert!(c > 0.5);
+    // Transparent pixels stay transparent (masks clip the flare).
+    let empty = run("ec.generate.lensflare", &[], Image::new(64, 64));
+    assert_eq!(empty.img.get(16, 16), [0.0; 4]);
 }
 
 fn rw(set: &[(&str, Value)], t: f64, env: crate::EffectEnv) -> Image {

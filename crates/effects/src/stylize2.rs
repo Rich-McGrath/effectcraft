@@ -423,7 +423,9 @@ fn repetile(ctx: &EffectCtx, b: Buf) -> Buf {
         if flip_y {
             fy = h - fy;
         }
-        src.sample_bilinear(x0 + fx, y0 + fy)
+        let sx = (x0 + fx).clamp(x0 + 0.5, (x0 + w - 0.5).max(x0 + 0.5));
+        let sy = (y0 + fy).clamp(y0 + 0.5, (y0 + h - 0.5).max(y0 + 0.5));
+        src.sample_bilinear(sx, sy)
     };
     out.rows_mut().for_each(|(y, row)| {
         for (x, px) in row.iter_mut().enumerate() {

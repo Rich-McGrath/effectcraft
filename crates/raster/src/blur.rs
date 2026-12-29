@@ -9,14 +9,14 @@ use rayon::prelude::*;
 
 use crate::{Image, Px};
 
-/// One horizontal box pass of radius `r` (window 2r+1) over each row of `src` (width `w`) into
-/// `out`; `repeat` = edge pixels extend, otherwise transparent.
-fn box_h_into(src: &[Px], out: &mut [Px], w: usize, r: usize, repeat: bool) {
-    if r == 0 {
+/// One horizontal box pass of radius `r + frac` (window `2r + 1 + 2*frac`) over each row of
+/// `src` (width `w`) into `out`; `repeat` = edge pixels extend, otherwise transparent.
+fn box_h_into(src: &[Px], out: &mut [Px], w: usize, r: usize, frac: f32, repeat: bool) {
+    if r == 0 && frac == 0.0 {
         out.copy_from_slice(src);
         return;
     }
-    let norm = 1.0 / (2 * r + 1) as f32;
+    let norm = 1.0 / ((2 * r + 1) as f32 + 2.0 * frac);
     out.par_chunks_mut(w).zip(src.par_chunks(w)).for_each(|(o, row)| {
         let get = |i: isize| -> Px {
             if i < 0 {
@@ -27,6 +27,15 @@ fn box_h_into(src: &[Px], out: &mut [Px], w: usize, r: usize, repeat: bool) {
                 row[i as usize]
             }
         };
+        if r == 0 {
+            for x in 0..w {
+                let l = get(x as isize - 1);
+                let ri = get(x as isize + 1);
+                let cur = row[x];
+                o[x] = std::array::from_fn(|c| (cur[c] + (l[c] + ri[c]) * frac) * norm);
+            }
+            return;
+        }
         // The starting window: the pixels inside the row once each, and the repeated edge pixels
         // counted rather than visited (a radius far past the row would otherwise loop over it).
         let mut acc = [0.0f32; 4];
@@ -47,7 +56,13 @@ fn box_h_into(src: &[Px], out: &mut [Px], w: usize, r: usize, repeat: bool) {
             }
         }
         for x in 0..w {
-            o[x] = acc.map(|v| v * norm);
+            if frac > 0.0 {
+                let l = get(x as isize - r as isize - 1);
+                let ri = get(x as isize + r as isize + 1);
+                o[x] = std::array::from_fn(|c| (acc[c] + (l[c] + ri[c]) * frac) * norm);
+            } else {
+                o[x] = acc.map(|v| v * norm);
+            }
             let add = get(x as isize + r as isize + 1);
             let sub = get(x as isize - r as isize);
             for c in 0..4 {
@@ -58,13 +73,13 @@ fn box_h_into(src: &[Px], out: &mut [Px], w: usize, r: usize, repeat: bool) {
 }
 
 /// One vertical box pass (same semantics as [`box_h_into`] along columns).
-fn box_v_into(src: &[Px], out: &mut [Px], w: usize, h: usize, r: usize, repeat: bool) {
-    if r == 0 {
+fn box_v_into(src: &[Px], out: &mut [Px], w: usize, h: usize, r: usize, frac: f32, repeat: bool) {
+    if r == 0 && frac == 0.0 {
         out.copy_from_slice(src);
         return;
     }
-    let norm = 1.0 / (2 * r + 1) as f32;
-    let block = (4 * r).clamp(32, 256);
+    let norm = 1.0 / ((2 * r + 1) as f32 + 2.0 * frac);
+    let block = (4 * r.max(1)).clamp(32, 256);
     let row = |i: isize| -> Option<&[Px]> {
         if i < 0 {
             repeat.then(|| &src[0..w])
@@ -76,6 +91,20 @@ fn box_v_into(src: &[Px], out: &mut [Px], w: usize, h: usize, r: usize, repeat: 
     };
     out.par_chunks_mut(w * block).enumerate().for_each(|(bi, chunk)| {
         let ya = (bi * block) as isize;
+        if r == 0 {
+            for (yy, o) in chunk.chunks_mut(w).enumerate() {
+                let y = ya + yy as isize;
+                let cur = &src[y as usize * w..(y as usize + 1) * w];
+                let up = row(y - 1);
+                let dn = row(y + 1);
+                for x in 0..w {
+                    let u = up.map_or([0.0; 4], |rw| rw[x]);
+                    let d = dn.map_or([0.0; 4], |rw| rw[x]);
+                    o[x] = std::array::from_fn(|c| (cur[x][c] + (u[c] + d[c]) * frac) * norm);
+                }
+            }
+            return;
+        }
         let mut acc = vec![[0.0f32; 4]; w];
         // The starting window: rows inside the image once each, the repeated edge rows counted.
         let (lo, hi) = (ya - r as isize, ya + r as isize);
@@ -101,8 +130,18 @@ fn box_v_into(src: &[Px], out: &mut [Px], w: usize, h: usize, r: usize, repeat: 
         }
         for (yy, o) in chunk.chunks_mut(w).enumerate() {
             let y = ya + yy as isize;
-            for (o, a) in o.iter_mut().zip(&acc) {
-                *o = a.map(|v| v * norm);
+            if frac > 0.0 {
+                let up = row(y - r as isize - 1);
+                let dn = row(y + r as isize + 1);
+                for (x, (o, a)) in o.iter_mut().zip(&acc).enumerate() {
+                    let u = up.map_or([0.0; 4], |rw| rw[x]);
+                    let d = dn.map_or([0.0; 4], |rw| rw[x]);
+                    *o = std::array::from_fn(|c| (a[c] + (u[c] + d[c]) * frac) * norm);
+                }
+            } else {
+                for (o, a) in o.iter_mut().zip(&acc) {
+                    *o = a.map(|v| v * norm);
+                }
             }
             match (row(y + r as isize + 1), row(y - r as isize)) {
                 (Some(add), Some(sub)) => {
@@ -133,20 +172,25 @@ fn box_v_into(src: &[Px], out: &mut [Px], w: usize, h: usize, r: usize, repeat: 
 }
 
 /// Run horizontal passes with radii `rx` then vertical passes with radii `ry`.
-fn box_passes(img: &Image, rx: &[usize], ry: &[usize], repeat: bool) -> Image {
+fn box_passes(img: &Image, rx: &[(usize, f32)], ry: &[(usize, f32)], repeat: bool) -> Image {
     let (w, h) = (img.width as usize, img.height as usize);
-    let passes: Vec<(bool, usize)> = rx.iter().map(|&r| (false, r)).chain(ry.iter().map(|&r| (true, r))).filter(|p| p.1 > 0).collect();
+    let passes: Vec<(bool, usize, f32)> = rx
+        .iter()
+        .map(|&(r, f)| (false, r, f))
+        .chain(ry.iter().map(|&(r, f)| (true, r, f)))
+        .filter(|&(_, r, f)| r > 0 || f > 0.0)
+        .collect();
     if passes.is_empty() || w == 0 || h == 0 {
         return img.clone();
     }
     let mut a = Image::new(img.width, img.height);
     let mut b = Image::new(img.width, img.height);
-    for (i, &(vertical, r)) in passes.iter().enumerate() {
+    for (i, &(vertical, r, f)) in passes.iter().enumerate() {
         let src: &[Px] = if i == 0 { &img.data } else { &a.data };
         if vertical {
-            box_v_into(src, &mut b.data, w, h, r, repeat);
+            box_v_into(src, &mut b.data, w, h, r, f, repeat);
         } else {
-            box_h_into(src, &mut b.data, w, r, repeat);
+            box_h_into(src, &mut b.data, w, r, f, repeat);
         }
         std::mem::swap(&mut a, &mut b);
     }
@@ -184,13 +228,26 @@ pub fn box_radii(sigma: f64, n: usize) -> Vec<usize> {
 /// Separable box blur with given radii, `iterations` passes.
 pub fn box_blur(img: &Image, rx: usize, ry: usize, iterations: usize, repeat: bool) -> Image {
     let n = iterations.max(1);
-    box_passes(img, &vec![rx; n], &vec![ry; n], repeat)
+    box_passes(img, &vec![(rx, 0.0); n], &vec![(ry, 0.0); n], repeat)
+}
+
+/// Separable continuous-radius box blur: each pass weights taps `-r..=r` by 1 and edge taps
+/// `±(r+1)` by `frac`, matching After Effects' Fast Box Blur (`ADBE Box Blur2`) fractional radius.
+pub fn box_blur_frac(img: &Image, rx: f64, ry: f64, iterations: usize, repeat: bool) -> Image {
+    let split = |v: f64| -> (usize, f32) {
+        let v = v.max(0.0);
+        let r = v.floor() as usize;
+        let f = (v - r as f64) as f32;
+        (r, if f < 1e-4 { 0.0 } else { f })
+    };
+    let n = iterations.max(1);
+    box_passes(img, &vec![split(rx); n], &vec![split(ry); n], repeat)
 }
 
 /// Gaussian blur with standard deviations in pixels (3 box passes per axis).
 pub fn gaussian_blur(img: &Image, sigma_x: f64, sigma_y: f64, repeat: bool) -> Image {
-    let rx = if sigma_x > 0.05 { box_radii(sigma_x, 3) } else { vec![] };
-    let ry = if sigma_y > 0.05 { box_radii(sigma_y, 3) } else { vec![] };
+    let rx: Vec<(usize, f32)> = if sigma_x > 0.05 { box_radii(sigma_x, 3).into_iter().map(|r| (r, 0.0)).collect() } else { vec![] };
+    let ry: Vec<(usize, f32)> = if sigma_y > 0.05 { box_radii(sigma_y, 3).into_iter().map(|r| (r, 0.0)).collect() } else { vec![] };
     box_passes(img, &rx, &ry, repeat)
 }
 
@@ -585,9 +642,9 @@ mod tests {
         let mut src = vec![[1.0f32; 4]; 81];
         src[80] = [f32::NAN; 4];
         let mut out = vec![[0.0f32; 4]; 81];
-        box_h_into(&src, &mut out, 9, 1, true);
+        box_h_into(&src, &mut out, 9, 1, 0.0, true);
         assert!(out[0].iter().all(|v| v.is_finite()), "{:?}", out[0]);
-        box_v_into(&src, &mut out, 9, 9, 1, true);
+        box_v_into(&src, &mut out, 9, 9, 1, 0.0, true);
         assert!(out[0].iter().all(|v| v.is_finite()), "{:?}", out[0]);
     }
 
@@ -605,8 +662,8 @@ mod tests {
         for repeat in [true, false] {
             for r in [1usize, 3, 6, 9, 40] {
                 let (mut hx, mut vx) = (vec![[0.0; 4]; w * h], vec![[0.0; 4]; w * h]);
-                box_h_into(&src, &mut hx, w, r, repeat);
-                box_v_into(&src, &mut vx, w, h, r, repeat);
+                box_h_into(&src, &mut hx, w, r, 0.0, repeat);
+                box_v_into(&src, &mut vx, w, h, r, 0.0, repeat);
                 for y in 0..h as isize {
                     for x in 0..w as isize {
                         let (mut eh, mut ev) = ([0.0f32; 4], [0.0f32; 4]);
@@ -628,8 +685,8 @@ mod tests {
         }
         // A radius of 2^40 finishes at once.
         let mut out = vec![[0.0; 4]; w * h];
-        box_h_into(&src, &mut out, w, 1 << 40, true);
-        box_v_into(&src, &mut out.clone(), w, h, 1 << 40, true);
+        box_h_into(&src, &mut out, w, 1 << 40, 0.0, true);
+        box_v_into(&src, &mut out.clone(), w, h, 1 << 40, 0.0, true);
     }
 
     #[test]
@@ -691,7 +748,7 @@ mod tests {
         }
         for repeat in [false, true] {
             for (rx, ry) in [(0, 3), (2, 0), (5, 9), (40, 70), (1, 200)] {
-                let fast = box_passes(&img, &[rx, rx + 1], &[ry, ry / 2], repeat);
+                let fast = box_passes(&img, &[(rx, 0.0), (rx + 1, 0.0)], &[(ry, 0.0), (ry / 2, 0.0)], repeat);
                 let mut slow = img.clone();
                 for r in [rx, rx + 1] {
                     slow = box_ref(&slow, r, false, repeat);
@@ -705,6 +762,24 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn fractional_box_blur_matches_ae_tent_edge_weights() {
+        // AE 26.0 Fast Box Blur r=0.5, iterations=3: each pass uses [0.25, 0.50, 0.25], giving
+        // exact cumulative step weights [1/64, 7/64, 22/64, 42/64, 57/64, 63/64] across a step.
+        let mut img = Image::new(24, 3);
+        for y in 0..3 {
+            for x in 12..24 {
+                img.set(x, y, [1.0; 4]);
+            }
+        }
+        let out = box_blur_frac(&img, 0.5, 0.0, 3, false);
+        let expected = [1.0 / 64.0, 7.0 / 64.0, 22.0 / 64.0, 42.0 / 64.0, 57.0 / 64.0, 63.0 / 64.0];
+        for (i, &exp) in expected.iter().enumerate() {
+            let v = out.get(9 + i as i64, 1)[3];
+            assert!((v - exp).abs() < 1e-5, "idx {i}: got {v}, expected {exp}");
         }
     }
 

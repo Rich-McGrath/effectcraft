@@ -752,6 +752,18 @@ pub fn render(ctx: &EvalCtx, layer: &Layer, contents: &PropGroup, s: f64) -> Buf
 /// [`render`], only the part of the layer inside `clip` (layer space; the part the output shows,
 /// see `Renderer::raster_clip`).
 pub fn render_in(ctx: &EvalCtx, layer: &Layer, contents: &PropGroup, s: f64, clip: Option<kurbo::Rect>) -> Buf {
+    render_in_aligned(ctx, layer, contents, s, clip, None)
+}
+
+/// [`render_in`] aligned to an optional destination subpixel `phase`.
+pub(crate) fn render_in_aligned(
+    ctx: &EvalCtx,
+    layer: &Layer,
+    contents: &PropGroup,
+    s: f64,
+    clip: Option<kurbo::Rect>,
+    phase: Option<[f64; 2]>,
+) -> Buf {
     let mut arena = Vec::new();
     let (draws, _) = collect(ctx, layer, contents, &mut arena);
     // Bottom-most draw first.
@@ -768,7 +780,9 @@ pub fn render_in(ctx: &EvalCtx, layer: &Layer, contents: &PropGroup, s: f64, cli
     let Some(b) = resolved.iter().map(|r| r.2).reduce(|a, b| a.union(b)) else { return Buf { img: Image::new(1, 1), offset: [0.0, 0.0], scale: s } };
     // Keep buffers sane for runaway geometry.
     let b = b.intersect(kurbo::Rect::new(-20000.0, -20000.0, 20000.0, 20000.0));
-    let Some((w, h, offset)) = crate::text::raster_window(b, s, clip) else { return Buf { img: Image::new(1, 1), offset: [0.0, 0.0], scale: s } };
+    let Some((w, h, offset)) = crate::text::raster_window_aligned(b, s, clip, phase) else {
+        return Buf { img: Image::new(1, 1), offset: [0.0, 0.0], scale: s };
+    };
     let m = Mat3::translate(vec2(offset[0], offset[1])) * Mat3::scale(vec2(s, s));
     let px_rect = |r: kurbo::Rect| -> Option<PxRect> {
         let x0 = (r.x0 * s + offset[0]).floor().max(0.0);
@@ -857,6 +871,19 @@ pub(crate) fn raster_bounds(ctx: &EvalCtx, layer: &Layer, contents: &PropGroup) 
             draw_bounds(draw, &paths)
         })
         .reduce(|a, b| a.union(b))
+}
+
+/// `[top, left, width, height]` matching `shapes::render(..., 1.0)` without allocating or
+/// rasterising pixels (used by `sourceRectAtTime` expressions on Shape layers).
+pub fn source_rect_bounds(ctx: &EvalCtx, layer: &Layer, contents: &PropGroup) -> [f64; 4] {
+    let Some(b) = raster_bounds(ctx, layer, contents) else { return [0.0; 4] };
+    let b = b.intersect(kurbo::Rect::new(-20000.0, -20000.0, 20000.0, 20000.0));
+    let Some((w, h, offset)) = crate::text::raster_window(b, 1.0, None) else { return [0.0; 4] };
+    if w <= 4 {
+        [0.0; 4]
+    } else {
+        [2.0 - offset[1], 2.0 - offset[0], w as f64 - 4.0, h as f64 - 4.0]
+    }
 }
 
 /// Layer-space visual bounds of a shape layer's painted contents (half the stroke width

@@ -165,6 +165,97 @@ fn sample_bilinear_fast(img: &Image, clear: &ClearTiles, x: f64, y: f64) -> Opti
     Some(img.sample_bilinear(x, y))
 }
 
+/// Exact separable box-footprint / bilinear sample for axis-aligned minification (matches AE's
+/// Best-quality downsampling: exact pixel-footprint integration along any axis with `step > 1`,
+/// bilinear along any axis with `step <= 1`).
+#[inline]
+fn sample_box_min(img: &Image, x: f64, y: f64, dx: f64, dy: f64) -> Px {
+    let mut x_idx = [0i64; 6];
+    let mut x_w = [0.0f32; 6];
+    let nx = if dx > 1.0 + 1e-6 {
+        let x0 = x - 0.5 * dx;
+        let x1 = x + 0.5 * dx;
+        let lo = x0.floor() as i64;
+        let hi = x1.ceil() as i64;
+        let inv = 1.0 / dx;
+        let mut n = 0usize;
+        for ix in lo..hi {
+            if n >= 6 {
+                break;
+            }
+            let a = x0.max(ix as f64);
+            let b = x1.min((ix + 1) as f64);
+            if b > a {
+                x_idx[n] = ix;
+                x_w[n] = ((b - a) * inv) as f32;
+                n += 1;
+            }
+        }
+        n
+    } else {
+        let fx = x - 0.5;
+        let x0 = fx.floor();
+        let tx = (fx - x0) as f32;
+        x_idx[0] = x0 as i64;
+        x_w[0] = 1.0 - tx;
+        x_idx[1] = x0 as i64 + 1;
+        x_w[1] = tx;
+        2
+    };
+    let mut y_idx = [0i64; 6];
+    let mut y_w = [0.0f32; 6];
+    let ny = if dy > 1.0 + 1e-6 {
+        let y0 = y - 0.5 * dy;
+        let y1 = y + 0.5 * dy;
+        let lo = y0.floor() as i64;
+        let hi = y1.ceil() as i64;
+        let inv = 1.0 / dy;
+        let mut n = 0usize;
+        for iy in lo..hi {
+            if n >= 6 {
+                break;
+            }
+            let a = y0.max(iy as f64);
+            let b = y1.min((iy + 1) as f64);
+            if b > a {
+                y_idx[n] = iy;
+                y_w[n] = ((b - a) * inv) as f32;
+                n += 1;
+            }
+        }
+        n
+    } else {
+        let fy = y - 0.5;
+        let y0 = fy.floor();
+        let ty = (fy - y0) as f32;
+        y_idx[0] = y0 as i64;
+        y_w[0] = 1.0 - ty;
+        y_idx[1] = y0 as i64 + 1;
+        y_w[1] = ty;
+        2
+    };
+    let mut o = [0.0f32; 4];
+    let mut ws = 0.0f32;
+    for j in 0..ny {
+        let wy = y_w[j];
+        let iy = y_idx[j];
+        for i in 0..nx {
+            let w = x_w[i] * wy;
+            ws += w;
+            let p = img.get(x_idx[i], iy);
+            for c in 0..4 {
+                o[c] += p[c] * w;
+            }
+        }
+    }
+    if ws > 0.0 && ws != 1.0 {
+        for c in &mut o {
+            *c /= ws;
+        }
+    }
+    o
+}
+
 /// Index range `[lo, hi)` of `i` in `0..n` for which `p0 + i·s` may lie in `[min, max]`
 /// (conservative by one step on each side; callers still check per pixel).
 fn span(p0: f64, s: f64, min: f64, max: f64, n: usize) -> (usize, usize) {
@@ -222,9 +313,14 @@ fn affine_rows(dst: &mut Image, img: &Image, inv: &Mat3, rows: AffineRows, blend
     // Pure integer translation: every sample lands on a pixel centre, so all filters return the
     // source pixel itself (bicubic still clamps negatives, as in the reference).
     let int_tx = m[0][0] == 1.0 && m[1][1] == 1.0 && m[0][1] == 0.0 && m[1][0] == 0.0 && m[0][2].fract() == 0.0 && m[1][2].fract() == 0.0;
+    let axis_aligned = m[0][1] == 0.0 && m[1][0] == 0.0;
+    let (dx_min, dy_min) = (m[0][0].abs(), m[1][1].abs());
+    let box_min = sampling == Sampling::Bilinear && axis_aligned && (dx_min > 1.0 + 1e-6 || dy_min > 1.0 + 1e-6);
+    let mx = if box_min { 0.5 * dx_min + 1.0 } else { 1.0 };
+    let my = if box_min { 0.5 * dy_min + 1.0 } else { 1.0 };
     // Bilinear samples skip the transparent parts of the source (most of a thin shape's or a
     // glow-padded layer's buffer) without reading them.
-    let clear = (sampling == Sampling::Bilinear && !int_tx).then(|| ClearTiles::new(img));
+    let clear = (sampling == Sampling::Bilinear && !int_tx && !box_min).then(|| ClearTiles::new(img));
     let empty = [usize::MAX, usize::MAX, 0, 0];
     dst.data
         .par_chunks_mut(w)
@@ -236,8 +332,8 @@ fn affine_rows(dst: &mut Image, img: &Image, inv: &Mat3, rows: AffineRows, blend
             let fy = y as f64 + 0.5;
             let p0 = vec2(m[0][0] * (x0 as f64 + 0.5) + m[0][1] * fy + m[0][2], m[1][0] * (x0 as f64 + 0.5) + m[1][1] * fy + m[1][2]);
             let n = x1 - x0;
-            let (ax, bx) = span(p0.x, step.x, -1.0, iw + 1.0, n);
-            let (ay, by) = span(p0.y, step.y, -1.0, ih + 1.0, n);
+            let (ax, bx) = span(p0.x, step.x, -mx, iw + mx, n);
+            let (ay, by) = span(p0.y, step.y, -my, ih + my, n);
             let (lo, hi) = (ax.max(ay), bx.min(by));
             if lo >= hi {
                 return empty;
@@ -274,17 +370,21 @@ fn affine_rows(dst: &mut Image, img: &Image, inv: &Mat3, rows: AffineRows, blend
                 for i in lo..hi {
                     let x = x0 + i;
                     let p = vec2(p0.x + step.x * i as f64, p0.y + step.y * i as f64);
-                    if p.x < -1.0 || p.y < -1.0 || p.x > iw + 1.0 || p.y > ih + 1.0 {
+                    if p.x < -mx || p.y < -my || p.x > iw + mx || p.y > ih + my {
                         continue;
                     }
-                    let mut s = match (sampling, &clear) {
-                        (Sampling::Nearest, _) => img.get(p.x.floor() as i64, p.y.floor() as i64),
-                        (Sampling::Bilinear, Some(clear)) => match sample_bilinear_fast(img, clear, p.x, p.y) {
-                            Some(s) => s,
-                            None => continue,
-                        },
-                        (Sampling::Bilinear, None) => img.sample_bilinear(p.x, p.y),
-                        (Sampling::Bicubic, _) => img.sample_bicubic(p.x, p.y),
+                    let mut s = if box_min {
+                        sample_box_min(img, p.x, p.y, dx_min, dy_min)
+                    } else {
+                        match (sampling, &clear) {
+                            (Sampling::Nearest, _) => img.get(p.x.floor() as i64, p.y.floor() as i64),
+                            (Sampling::Bilinear, Some(clear)) => match sample_bilinear_fast(img, clear, p.x, p.y) {
+                                Some(s) => s,
+                                None => continue,
+                            },
+                            (Sampling::Bilinear, None) => img.sample_bilinear(p.x, p.y),
+                            (Sampling::Bicubic, _) => img.sample_bicubic(p.x, p.y),
+                        }
                     };
                     if s[3] <= 0.0 {
                         continue;
@@ -342,18 +442,21 @@ fn composite_warp_impl(
         return miss(dst, opts.mode, opts.clip);
     }
     let Some(inv) = m.inverse() else { return miss(dst, opts.mode, opts.clip) };
-    // Minification: pick a pre-filtered level so sampling doesn't alias.
+    // Minification: axis-aligned bilinear downscaling integrates the exact pixel footprint (up to
+    // 4×4 taps, matching AE Best-quality minification); deeper scales halve first to bound work.
     let scale = m.mean_scale();
     let mut level_img;
     let mut img = src;
     let mut inv = inv;
-    if scale < 0.5 && m.is_affine() {
+    let axis_aligned = m.is_affine() && inv.0[0][1] == 0.0 && inv.0[1][0] == 0.0;
+    let halve_below = if opts.sampling == Sampling::Bilinear && axis_aligned { 0.25 } else { 0.5 };
+    if scale < halve_below && m.is_affine() {
         let mut s = scale;
         let mut f = 1.0;
         level_img = half(src);
         f *= 0.5;
         s *= 2.0;
-        while s < 0.5 && level_img.width > 1 && level_img.height > 1 {
+        while s < halve_below && level_img.width > 1 && level_img.height > 1 {
             level_img = half(&level_img);
             f *= 0.5;
             s *= 2.0;
@@ -405,6 +508,10 @@ fn composite_warp_impl(
         };
         return changed(r);
     }
+    let (dx_min, dy_min) = (inv.0[0][0].abs(), inv.0[1][1].abs());
+    let box_min = opts.sampling == Sampling::Bilinear && affine && inv.0[0][1] == 0.0 && inv.0[1][0] == 0.0 && (dx_min > 1.0 + 1e-6 || dy_min > 1.0 + 1e-6);
+    let mx = if box_min { 0.5 * dx_min + 1.0 } else { 1.0 };
+    let my = if box_min { 0.5 * dy_min + 1.0 } else { 1.0 };
     dst.data.par_chunks_mut(w).enumerate().skip(y0).take(y1 - y0).for_each(|(y, row)| {
         let fy = y as f64 + 0.5;
         let mut sp = inv.apply(vec2(x0 as f64 + 0.5, fy));
@@ -417,16 +524,20 @@ fn composite_warp_impl(
             } else {
                 inv.apply(vec2(x as f64 + 0.5, fy))
             };
-            if p.x < -1.0 || p.y < -1.0 || p.x > img.width as f64 + 1.0 || p.y > img.height as f64 + 1.0 {
+            if p.x < -mx || p.y < -my || p.x > img.width as f64 + mx || p.y > img.height as f64 + my {
                 if mode.is_stencil() {
                     row[x] = blend_pixel(mode, row[x], [0.0; 4], 0.5);
                 }
                 continue;
             }
-            let mut s = match opts.sampling {
-                Sampling::Nearest => img.get(p.x.floor() as i64, p.y.floor() as i64),
-                Sampling::Bilinear => img.sample_bilinear(p.x, p.y),
-                Sampling::Bicubic => img.sample_bicubic(p.x, p.y),
+            let mut s = if box_min {
+                sample_box_min(img, p.x, p.y, dx_min, dy_min)
+            } else {
+                match opts.sampling {
+                    Sampling::Nearest => img.get(p.x.floor() as i64, p.y.floor() as i64),
+                    Sampling::Bilinear => img.sample_bilinear(p.x, p.y),
+                    Sampling::Bicubic => img.sample_bicubic(p.x, p.y),
+                }
             };
             if s[3] <= 0.0 && !mode.is_stencil() {
                 continue;
@@ -710,5 +821,23 @@ mod tests {
         let out = resample(&src, 8, 8);
         let p = out.get(4, 4);
         assert!((p[1] - 0.5).abs() < 1e-4 && (p[3] - 1.0).abs() < 1e-4, "{p:?}");
+    }
+
+    #[test]
+    fn axis_aligned_minification_matches_ae_exact_coverage() {
+        // 200x40 white bar centered at (200, 100) scaled to 79%: top edge lands at y=84.20, so
+        // pixel y=84 has exact footprint coverage 0.80 (= 204/255 in AE 26.0 Best quality).
+        let mut src = Image::new(400, 200);
+        for y in 80..120 {
+            for x in 100..300 {
+                src.set(x, y, [1.0; 4]);
+            }
+        }
+        let m = Mat3::translate(vec2(200.0, 100.0)) * Mat3::scale(vec2(0.79, 0.79)) * Mat3::translate(vec2(-200.0, -100.0));
+        let mut dst = Image::new(400, 200);
+        composite_warp(&mut dst, &src, &m, &WarpOpts::default());
+        assert!((dst.get(200, 84)[3] - 0.80).abs() < 1e-4, "y=84 got {:?}", dst.get(200, 84));
+        assert_eq!(dst.get(200, 83)[3], 0.0);
+        assert!((dst.get(200, 85)[3] - 1.0).abs() < 1e-4);
     }
 }

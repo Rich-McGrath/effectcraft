@@ -212,7 +212,7 @@ impl<'a> Renderer<'a> {
 
     /// Whether a layer moves within the shutter: its own motion blur, or that of a collapsed
     /// precomp layer it is drawn through.
-    fn blurred(&self, ctx: &EvalCtx, layer: &Layer) -> bool {
+    pub(crate) fn blurred(&self, ctx: &EvalCtx, layer: &Layer) -> bool {
         self.mb_on(ctx, layer) || (!self.through_lost && self.links().any(|l| l.blur))
     }
 
@@ -581,10 +581,16 @@ impl<'a> Renderer<'a> {
     /// Where each buffer of a styled layer lands, all at the same motion-blur sub-samples, so
     /// the whole stack can be composited one sub-sample at a time.
     pub fn styled_placement(&self, ctx: &EvalCtx, layer: &Layer, st: &StyledLayer) -> StyledPlacement {
-        let bufs = std::iter::once(&st.content).chain(st.passes.iter().map(|(b, _)| b)).chain(std::iter::once(&st.body));
+        let passes: Vec<&Buf> = st.passes.iter().map(|(b, _)| b.as_ref()).collect();
+        self.styled_placement_shapes(ctx, layer, &st.content, &passes, &st.body)
+    }
+
+    /// [`Self::styled_placement`] from geometry-only buffer shapes (used by GPU-resident styles).
+    pub fn styled_placement_shapes(&self, ctx: &EvalCtx, layer: &Layer, content: &Buf, passes: &[&Buf], body: &Buf) -> StyledPlacement {
+        let bufs = std::iter::once(content).chain(passes.iter().copied()).chain(std::iter::once(body));
         let samples = bufs.map(|b| self.mb_samples(ctx, layer, b)).max().unwrap_or(1);
         let at = |b: &Buf| self.placement_at(ctx, layer, b, samples);
-        StyledPlacement { content: at(&st.content), passes: st.passes.iter().map(|(b, _)| at(b)).collect(), body: at(&st.body), samples }
+        StyledPlacement { content: at(content), passes: passes.iter().map(|b| at(b)).collect(), body: at(body), samples }
     }
 
     fn placement_at(&self, ctx: &EvalCtx, layer: &Layer, buf: &Buf, samples: usize) -> Placement {

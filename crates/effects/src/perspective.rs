@@ -115,7 +115,8 @@ fn radial_shadow(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let dist = ctx.params.f("projectionDistance").max(0.0);
     let soft = ctx.params.f("softness").max(0.0) * b.scale;
     let glass = ctx.params.e("render") == 1;
-    let influence = ctx.params.f("colorInfluence") as f32 / 100.0;
+    // AE only mixes layer colour into the shadow when Render As Glass Edge is selected.
+    let influence = if glass { ctx.params.f("colorInfluence") as f32 / 100.0 } else { 0.0 };
     let only = ctx.params.b("shadowOnly");
     let k = 1.0 + dist / 100.0;
     let lp0 = ctx.params.v2("lightSource");
@@ -134,7 +135,7 @@ fn radial_shadow(ctx: &EffectCtx, mut b: Buf) -> Buf {
             let s = src.sample_bilinear(l.0 + (qx - l.0) / k, l.1 + (qy - l.1) / k);
             let (sc, sa) = unpremul(s);
             let mut a = if glass { (sa * (1.0 - sa) * 4.0).clamp(0.0, 1.0) } else { sa };
-            a *= opacity * color[3];
+            a *= opacity;
             let c = [color[0] + (sc[0] - color[0]) * influence, color[1] + (sc[1] - color[1]) * influence, color[2] + (sc[2] - color[2]) * influence];
             *px = premul(c, a);
         }

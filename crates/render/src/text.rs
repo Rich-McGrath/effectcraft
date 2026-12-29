@@ -15,7 +15,7 @@ use effectcraft_project::{Layer, PropGroup};
 use effectcraft_raster::{Image, Mask};
 use effectcraft_text::path_text::{self, PathMeasure};
 use effectcraft_text::selectors::{self, BasedOn, Mode, Range, Shape, Wiggly};
-use effectcraft_text::{CharGlyph, TextLayout, char_glyph_style, layout_doc};
+use effectcraft_text::{CharGlyph, TextLayout, char_glyph_style_with, layout_doc_with};
 
 use crate::eval::EvalCtx;
 
@@ -546,8 +546,7 @@ pub fn substitute(ch: char, x: &CharXf) -> Option<char> {
             Some(c)
         }
     }?;
-    // Shifted control codes occupy a slot but have no visible glyph.
-    (out != ch).then_some(if out.is_control() { ' ' } else { out })
+    (out != ch).then_some(out)
 }
 
 /// The Source Text value at the current time.
@@ -697,7 +696,7 @@ pub fn edited_text_placement(ctx: &EvalCtx, layer: &Layer, doc: &TextDoc) -> Tex
     drawn_placement(ctx, layer)
         .filter(|(drawn, _)| drawn.text == doc.text)
         .map(|(_, placement)| placement)
-        .unwrap_or_else(|| TextPlacement::straight(doc, layout_doc(doc)))
+        .unwrap_or_else(|| TextPlacement::straight(doc, layout_doc_with(ctx.fonts, doc)))
 }
 
 /// The text the layer draws, and where its characters are drawn: its unanimated layout, and for
@@ -708,7 +707,7 @@ fn drawn_placement(ctx: &EvalCtx, layer: &Layer) -> Option<(TextDoc, TextPlaceme
     let on_path = text.sub("pathOptions").is_some_and(|po| ctx.e(layer, po, "path") != 0);
     if !animated && !on_path {
         let doc = source_text(ctx, layer)?;
-        let placement = TextPlacement::straight(&doc, layout_doc(&doc));
+        let placement = TextPlacement::straight(&doc, layout_doc_with(ctx.fonts, &doc));
         return Some((doc, placement));
     }
     let (geom, placed) = geom_and_placement(ctx, layer, Outlines::Skip)?;
@@ -740,10 +739,10 @@ fn note_fonts(ctx: &EvalCtx, lay: &TextLayout) {
 fn substituted_glyph(ctx: &EvalCtx, st: &effectcraft_keyframe::CharStyle, ch: char) -> (BezPath, f64) {
     if ctx.reads.is_some() {
         // (the layout `char_glyph_style` makes, served from the layout cache there)
-        let lay = effectcraft_text::layout_text(&ch.to_string(), &effectcraft_text::text_style(st), &effectcraft_text::ParagraphStyle::default());
+        let lay = effectcraft_text::layout_text_with(ctx.fonts, &ch.to_string(), &effectcraft_text::text_style(st), &effectcraft_text::ParagraphStyle::default());
         note_layout_fonts(ctx, std::slice::from_ref(st), &lay);
     }
-    char_glyph_style(st, ch)
+    char_glyph_style_with(ctx.fonts, st, ch)
 }
 
 /// [`note_fonts`] for `layout`, whose glyphs' runs index `styles`.
@@ -751,7 +750,7 @@ fn note_layout_fonts(ctx: &EvalCtx, styles: &[effectcraft_keyframe::CharStyle], 
     use crate::reads::{FileStamp, ReadFile};
     use effectcraft_text::fonts;
     let Some(log) = ctx.reads else { return };
-    let resolved: Vec<fonts::Resolved> = styles.iter().map(|s| fonts::resolve(&s.font, &s.style)).collect();
+    let resolved: Vec<fonts::Resolved> = styles.iter().map(|s| fonts::resolve_with(ctx.fonts, &s.font, &s.style)).collect();
     if resolved.iter().any(|r| r.missing) {
         log.mark_incomplete();
     }
@@ -899,7 +898,7 @@ enum Outlines {
 fn geom_and_placement(ctx: &EvalCtx, layer: &Layer, outlines: Outlines) -> Option<(TextGeom, Placed)> {
     let doc = source_text(ctx, layer)?;
     let text = layer.props.sub("text")?;
-    let lay = layout_doc(&doc);
+    let lay = layout_doc_with(ctx.fonts, &doc);
     note_fonts(ctx, &lay);
     let xfs = char_transforms(ctx, layer, text, &lay);
     let three = per_char_3d(ctx, layer);
@@ -917,12 +916,14 @@ fn geom_and_placement(ctx: &EvalCtx, layer: &Layer, outlines: Outlines) -> Optio
         let mut chars: Vec<char> = doc.text.chars().collect();
         for (g, s) in lay.glyphs.iter().zip(&subs) {
             if let (Some(c), Some(slot)) = (s, chars.get_mut(g.char_index)) {
-                *slot = *c;
+                // Control codes have no visible glyph; zero-width space preserves char count
+                // for style-run alignment without distorting Adjust Kerning layout.
+                *slot = if c.is_control() { '\u{200B}' } else { *c };
             }
         }
         // Same character count: the style runs still line up.
         let d2 = TextDoc { text: chars.into_iter().collect(), ..doc.clone() };
-        let l2 = layout_doc(&d2);
+        let l2 = layout_doc_with(ctx.fonts, &d2);
         note_fonts(ctx, &l2);
         let by_char: std::collections::HashMap<usize, CharXf> = lay.glyphs.iter().zip(&xfs).map(|(g, x)| (g.char_index, *x)).collect();
         let x2: Vec<CharXf> = l2.glyphs.iter().map(|g| by_char.get(&g.char_index).copied().unwrap_or_default()).collect();
@@ -1085,14 +1086,16 @@ fn geom_and_placement(ctx: &EvalCtx, layer: &Layer, outlines: Outlines) -> Optio
         if g.is_space || outlines == Outlines::Skip {
             continue;
         }
-        // Outline (substituted characters aligned in the original slot).
+        // Outline (substituted characters aligned in the original unkerned character slot).
         let outline = match subs[gi] {
+            Some(c) if c.is_control() => continue,
             Some(c) => {
                 let (p, a) = substituted_glyph(ctx, st, c);
+                let orig_adv = char_glyph_style_with(ctx.fonts, st, g.ch).1 + vadv[gi];
                 let dx = match x.char_align {
                     0 => 0.0,
-                    2 => adv - a,
-                    _ => (adv - a) / 2.0,
+                    2 => orig_adv - a,
+                    _ => (orig_adv - a) / 2.0,
                 };
                 kurbo::Affine::translate((dx, 0.0)) * p
             }
@@ -1355,8 +1358,27 @@ const CLIP_PAD: f64 = 24.0;
 /// a dozen rows in from that edge — inside the padding, out of the frame. `None` when `clip`
 /// misses the content.
 pub(crate) fn raster_window(b: kurbo::Rect, s: f64, clip: Option<kurbo::Rect>) -> Option<(u32, u32, [f64; 2])> {
-    let (full_w, full_h) = ((b.width() * s).ceil() + 4.0, (b.height() * s).ceil() + 4.0);
-    let full = [-b.x0 * s + 2.0, -b.y0 * s + 2.0];
+    raster_window_aligned(b, s, clip, None)
+}
+
+/// [`raster_window`] with an optional destination subpixel `phase` in `[0, 1)` so an axis-aligned
+/// 1:1 layer-to-canvas composite lands on exact integer pixel boundaries without bilinear blur.
+pub(crate) fn raster_window_aligned(
+    b: kurbo::Rect,
+    s: f64,
+    clip: Option<kurbo::Rect>,
+    phase: Option<[f64; 2]>,
+) -> Option<(u32, u32, [f64; 2])> {
+    let (full, full_w, full_h) = match phase {
+        Some([px, py]) => {
+            let ox = (-b.x0 * s + 2.0 - px).ceil() + px;
+            let oy = (-b.y0 * s + 2.0 - py).ceil() + py;
+            let fw = (b.x1 * s + ox + 2.0).ceil().max(1.0);
+            let fh = (b.y1 * s + oy + 2.0).ceil().max(1.0);
+            ([ox, oy], fw, fh)
+        }
+        None => ([-b.x0 * s + 2.0, -b.y0 * s + 2.0], (b.width() * s).ceil() + 4.0, (b.height() * s).ceil() + 4.0),
+    };
     let (x0, y0, x1, y1) = match clip {
         None => (0.0, 0.0, full_w, full_h),
         // Nothing shows (behind the camera).
@@ -1384,6 +1406,11 @@ pub fn render(ctx: &EvalCtx, layer: &Layer, s: f64) -> Buf {
 /// [`render`], only the part of the layer inside `clip` (layer space; the part the output shows,
 /// see `Renderer::raster_clip`).
 pub fn render_in(ctx: &EvalCtx, layer: &Layer, s: f64, clip: Option<kurbo::Rect>) -> Buf {
+    render_in_aligned(ctx, layer, s, clip, None)
+}
+
+/// [`render_in`] aligned to an optional destination subpixel `phase`.
+pub(crate) fn render_in_aligned(ctx: &EvalCtx, layer: &Layer, s: f64, clip: Option<kurbo::Rect>, phase: Option<[f64; 2]>) -> Buf {
     let empty = || Buf { img: Image::new(1, 1), offset: [0.0; 2], scale: s };
     let Some(geom) = text_geom(ctx, layer) else { return empty() };
     let mut bounds: Option<kurbo::Rect> = None;
@@ -1397,7 +1424,7 @@ pub fn render_in(ctx: &EvalCtx, layer: &Layer, s: f64, clip: Option<kurbo::Rect>
     }
     let Some(b) = bounds else { return empty() };
     let b = b.intersect(kurbo::Rect::new(-20000.0, -20000.0, 20000.0, 20000.0));
-    let Some((w, h, offset)) = raster_window(b, s, clip) else { return empty() };
+    let Some((w, h, offset)) = raster_window_aligned(b, s, clip, phase) else { return empty() };
     let mut img = Image::new(w, h);
     let base = Mat3::translate(vec2(offset[0], offset[1])) * Mat3::scale(vec2(s, s));
     draw_glyphs(&geom, &mut img, &base, s, None);

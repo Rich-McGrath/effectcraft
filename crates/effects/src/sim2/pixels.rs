@@ -95,7 +95,10 @@ fn ball_action_plan(ctx: &EffectCtx, b: &Buf) -> SpritePlan {
     let rot = pr.f("rotation").to_radians();
     let twist_prop = pr.e("twistProperty");
     let twist = pr.f("twistAngle").to_radians();
-    let spacing = pr.f("gridSpacing").max(1.0) as f32;
+    // AE 26.0 exact CC Ball Action grid pitch: pitch = 2 * max(round(gridSpacing), 1) + 2
+    // (sp<=1->4px, 2->6px, 5->12px, 8->18px, 10->22px) and ball radius = pitch * (ballSize / 100).
+    let grid_sp = pr.f("gridSpacing").round().max(1.0) as f32;
+    let spacing = 2.0 * grid_sp + 2.0;
     let size = pr.f("ballSize") as f32 / 100.0;
     // Scatter Motion, treated as the renamed Instability State (an assumption: After Effects
     // 24.2 shows Scatter Motion and no Instability State): turns each ball's scatter direction.
@@ -106,9 +109,7 @@ fn ball_action_plan(ctx: &EffectCtx, b: &Buf) -> SpritePlan {
     // light and shine (strength 1 at 75) and the sign mirrors the light's direction (positive
     // lights the balls from the lower right). How this compares with After Effects' sign
     // (described as concave versus convex) is unverified, as is the -100..100 range.
-    let shape = if shading == BALL_SHADING_DEFAULT || !shading.is_finite() {
-        Shape::Sphere
-    } else if shading == 0.0 {
+    let shape = if shading == 0.0 || !shading.is_finite() {
         Shape::Disc
     } else {
         // Clamped: a huge value would reach the GPU as an infinite strength (and NaN colours).
@@ -141,8 +142,9 @@ fn ball_action_plan(ctx: &EffectCtx, b: &Buf) -> SpritePlan {
     let mut balls: Vec<(f64, Sprite)> = (0..nx * ny)
         .into_par_iter()
         .filter_map(|i| {
-            let gx = (i % nx) as f32 * spacing + spacing * 0.5;
-            let gy = (i / nx) as f32 * spacing + spacing * 0.5;
+            // AE 26.0 places CC Ball Action grid cells on exact pixel centres (spacing/2 + 0.5).
+            let gx = (i % nx) as f32 * spacing + spacing * 0.5 + 0.5;
+            let gy = (i / nx) as f32 * spacing + spacing * 0.5 + 0.5;
             let (sx, sy) = b.to_px([gx as f64, gy as f64]);
             let (c, a) = ball_color(src, sx, sy, f64::from(spacing * s), coloring);
             if a <= 0.0 || size <= 0.0 {
@@ -172,8 +174,9 @@ fn ball_action_plan(ctx: &EffectCtx, b: &Buf) -> SpritePlan {
             }
             let persp = d / (d + q[2]);
             let (bx, by) = b.to_px([cx + q[0] * persp, cy + q[1] * persp]);
-            let r = spacing * 0.5 * size * persp as f32 * s;
-            Some((q[2], Sprite::new(bx as f32, by as f32, r, [c[0], c[1], c[2], a], shape)))
+            let r = 0.5 * spacing * size * persp as f32 * s;
+            let z = if q[2] == 0.0 { 0.0 } else { q[2] };
+            Some((z, Sprite::new(bx as f32, by as f32, r, [c[0], c[1], c[2], a], shape)))
         })
         .collect();
     balls.sort_by(|a, b| b.0.total_cmp(&a.0));

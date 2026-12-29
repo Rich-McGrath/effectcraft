@@ -207,7 +207,15 @@ pub fn flare_ghosts(lens: u32) -> Vec<Ghost> {
             g(1.3, 0.12, [1.0, 0.6, 0.3], 0.10, true),
             g(1.6, 0.04, [0.8, 0.5, 1.0], 0.15, false),
         ],
-        2 => vec![g(0.6, 0.02, [1.0, 0.8, 0.5], 0.25, false), g(1.1, 0.05, [0.6, 0.6, 1.0], 0.12, false), g(1.4, 0.09, [0.4, 0.9, 1.0], 0.08, true)],
+        2 => vec![
+            // AE 26.0 105mm Prime calibrated ghosts (radii in units of max(w, h)).
+            g(-0.35, 0.380, [1.00, 0.86, 0.14], 0.0275, false),
+            g(0.65, 0.010, [1.00, 0.88, 0.19], 0.345, false),
+            g(1.50, 0.210, [1.00, 0.69, 0.08], 0.051, false),
+            g(1.55, 0.014, [1.00, 0.91, 0.22], 0.353, false),
+            g(2.15, 0.016, [1.00, 0.86, 0.41], 0.431, false),
+            g(2.40, 0.018, [0.29, 0.63, 1.00], 0.471, false),
+        ],
         _ => vec![
             g(0.25, 0.02, [1.0, 0.9, 0.6], 0.25, false),
             g(0.5, 0.04, [0.3, 1.0, 0.5], 0.15, false),
@@ -237,35 +245,90 @@ fn lens_flare(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let c = (x0 + w * 0.5, y0 + h * 0.5);
     let diag = (w * w + h * h).sqrt().max(1.0);
     let gs = flare_ghosts(lens);
+    let span = w.max(h).max(1.0);
     let (core_k, rays, halo_r) = match lens {
         1 => (0.035, 6.0, 0.18),
-        2 => (0.02, 12.0, 0.3),
+        2 => (0.036, 12.0, 0.094),
         _ => (0.03, 8.0, 0.25),
     };
+    let br = bright.max(0.0);
+    let vis = (br / 0.05).min(1.0);
+    let s0_105 = 0.05949 * br.powf(0.10000).max(1e-5);
+    let s1_105 = 0.11878 * br.powf(2.50000).max(1e-5);
+    let r2_105 = 0.45699 * br.powf(0.96235).max(1e-5);
+    let a2_105 = 0.11277 * br.powf(3.80632);
+    let ghost_norm = if lens == 2 { span } else { diag };
     map_xy(&mut b.img, |x, y, px| {
+        if px[3] <= 0.0 {
+            return px;
+        }
         let (dx, dy) = (x as f64 + 0.5 - f.0, y as f64 + 0.5 - f.1);
-        let r = (dx * dx + dy * dy).sqrt() / diag;
+        let dist = (dx * dx + dy * dy).sqrt();
+        let r = dist / diag;
         let th = dy.atan2(dx);
-        let core = 1.5 * (-(r / core_k).powi(2)).exp() + 0.25 * (-r / 0.12).exp();
-        let streak = if length > 0.0 { (rays * 0.5 * (th - rotation)).cos().abs().powi(40) * (-r / length).exp() * 0.35 } else { 0.0 };
-        let halo = (-((r - halo_r) / 0.012).powi(2)).exp() * 0.12;
-        let mut l = [halo as f32 * 0.6, halo as f32 * 0.8, halo as f32];
+        let mut l = [0.0f32; 3];
         for g in &gs {
             let gx = f.0 + (c.0 - f.0) * g.t;
             let gy = f.1 + (c.1 - f.1) * g.t;
-            let d = ((x as f64 + 0.5 - gx).powi(2) + (y as f64 + 0.5 - gy).powi(2)).sqrt() / diag;
-            let v = if g.ring { (-((d - g.r) / (g.r * 0.12)).powi(2)).exp() as f32 } else { smoothstep(g.r as f32, g.r as f32 * 0.8, d as f32) };
+            let d = ((x as f64 + 0.5 - gx).powi(2) + (y as f64 + 0.5 - gy).powi(2)).sqrt() / ghost_norm;
+            let v = if g.ring {
+                (-((d - g.r) / (g.r * 0.12)).powi(2)).exp() as f32
+            } else if lens == 2 {
+                let ew = if g.r > 0.1 { 0.015 } else { (g.r * 0.25).max(0.004) };
+                smoothstep(g.r as f32, (g.r - ew) as f32, d as f32)
+            } else {
+                smoothstep(g.r as f32, g.r as f32 * 0.8, d as f32)
+            };
             for i in 0..3 {
                 l[i] += g.c[i] * g.k * v;
             }
         }
-        let warm = [1.0, 0.95, 0.85];
-        let l = std::array::from_fn(|i| {
-            let center = ((core * flare_color[i] as f64 + streak * spike_color[i] as f64) as f32) * warm[i];
-            (center + l[i] * flare_color[i]) * bright
-        });
-        let la = l[0].max(l[1]).max(l[2]).min(1.0);
-        let o = add_light(px, l, la);
+        let l: [f32; 3] = if lens == 2 {
+            if br <= 0.0 {
+                [0.0; 3]
+            } else {
+                // AE 26.0 105mm Prime calibrated radial bloom (normalized by max(w, h)).
+                let u = (dist / span) as f32;
+                let hot = 0.36338 * vis * (-(u / s0_105).powi(2)).exp();
+                let halo = 0.49471 * vis * (-u / s1_105).exp();
+                let veil_t = (1.0 - u / r2_105).max(0.0);
+                let veil = a2_105 * if veil_t > 0.0 { veil_t.powf(0.89976) } else { 0.0 };
+                let streak = if length > 0.0 {
+                    ((rays * 0.5 * (th - rotation)).cos().abs().powi(40) * (-u as f64 / (length * f64::from(br.max(0.1)))).exp() * 0.015) as f32 * br.min(1.5)
+                } else {
+                    0.0
+                };
+                let rad = [
+                    hot + halo + veil,
+                    hot + halo * 1.12142 + veil * 0.99936,
+                    hot + halo * 1.37048 + veil * 1.13412,
+                ];
+                std::array::from_fn(|i| ((rad[i] * flare_color[i] + streak * spike_color[i]) + l[i] * flare_color[i] * br).max(0.0))
+            }
+        } else {
+            let core = 1.5 * (-(r / core_k).powi(2)).exp() + 0.25 * (-r / 0.12).exp();
+            let streak = if length > 0.0 { (rays * 0.5 * (th - rotation)).cos().abs().powi(40) * (-r / length).exp() * 0.35 } else { 0.0 };
+            let halo = (-((r - halo_r) / 0.012).powi(2)).exp() * 0.12;
+            let hc = [0.6f32, 0.8, 1.0];
+            let warm = [1.0f32, 0.95, 0.85];
+            std::array::from_fn(|i| {
+                let center = ((core * flare_color[i] as f64 + streak * spike_color[i] as f64) as f32) * warm[i];
+                (center + (l[i] + halo as f32 * hc[i]) * flare_color[i]) * bright
+            })
+        };
+        // AE Lens Flare screens light onto RGB without premultiplying by alpha and preserves
+        // the layer's alpha (verified against AE 26.0 FlareMask + FlareDouble).
+        let a = px[3];
+        let o = if lens == 2 {
+            [
+                px[0] + (1.0 - (px[0] / a).clamp(0.0, 1.0)) * l[0],
+                px[1] + (1.0 - (px[1] / a).clamp(0.0, 1.0)) * l[1],
+                px[2] + (1.0 - (px[2] / a).clamp(0.0, 1.0)) * l[2],
+                a,
+            ]
+        } else {
+            [px[0] + l[0], px[1] + l[1], px[2] + l[2], a]
+        };
         crate::util::lerp4(o, px, blend)
     });
     b

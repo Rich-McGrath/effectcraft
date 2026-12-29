@@ -28,9 +28,10 @@ fn gradient_ramp(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let c1 = ctx.params.color("endColor");
     let radial = ctx.params.e("shape") == 1;
     let blend = ctx.params.f("blend") as f32 / 100.0;
-    let scatter = ctx.params.f("scatter") as f32 / 512.0;
     let (dx, dy) = (e.0 - s.0, e.1 - s.1);
     let len2 = (dx * dx + dy * dy).max(1e-9);
+    // AE Ramp Scatter scales inversely with ramp length (calibrated on AE 26.0 at 255px & 1514px).
+    let scatter = (ctx.params.f("scatter") * b.scale) as f32 / (3.3 * len2.sqrt().max(1.0) as f32);
     let seed = ctx.seed;
     b.img.rows_mut().for_each(|(y, row)| {
         for (x, px) in row.iter_mut().enumerate() {
@@ -228,11 +229,11 @@ fn grid(ctx: &EffectCtx, mut b: Buf) -> Buf {
     let keep_alpha = gen_mode(mode).is_none();
     b.img.rows_mut().for_each(|(y, row)| {
         for (x, px) in row.iter_mut().enumerate() {
-            let gx = (x as f64 + 0.5 - anchor.0).rem_euclid(w);
-            let gy = (y as f64 + 0.5 - anchor.1).rem_euclid(h);
+            let gx = (x as f64 - anchor.0).rem_euclid(w);
+            let gy = (y as f64 - anchor.1).rem_euclid(h);
             let (dx, dy) = (gx.min(w - gx), gy.min(h - gy));
-            let cx = ((border / 2.0 - dx) / fw + 0.5).clamp(0.0, 1.0);
-            let cy = ((border / 2.0 - dy) / fh + 0.5).clamp(0.0, 1.0);
+            let cx = ((border / 2.0 - dx) / fw).clamp(0.0, 1.0);
+            let cy = ((border / 2.0 - dy) / fh).clamp(0.0, 1.0);
             let mut cov = if border <= 0.0 { 0.0 } else { cx.max(cy) as f32 };
             if invert {
                 cov = 1.0 - cov;

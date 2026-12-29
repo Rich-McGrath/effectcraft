@@ -25,13 +25,13 @@ fn sum_diff(a: &Image, b: &Image) -> f32 {
 
 #[test]
 fn ball_action_draws_balls() {
-    let v = [("ballSize", num(80.0))];
+    let v = [("ballSize", num(40.0))];
     let a = run("ec.sim.ccballaction", &v, ramp(32, 32), 0.0);
     assert_eq!(a, run("ec.sim.ccballaction", &v, ramp(32, 32), 0.0));
     assert!(a.data.iter().any(|p| p[3] > 0.9) && a.data.iter().any(|p| p[3] == 0.0), "balls with gaps");
     let none = run("ec.sim.ccballaction", &[("ballSize", num(0.0))], ramp(32, 32), 0.0);
     assert!(none.data.iter().all(|p| p[3] == 0.0));
-    let sc = run("ec.sim.ccballaction", &[("ballSize", num(80.0)), ("scatter", num(20.0))], ramp(32, 32), 0.0);
+    let sc = run("ec.sim.ccballaction", &[("ballSize", num(40.0)), ("scatter", num(20.0))], ramp(32, 32), 0.0);
     assert!(sum_diff(&a, &sc) > 1.0);
 }
 
@@ -119,20 +119,20 @@ fn ball_action_coloring_crisp_takes_the_pixel() {
         }
     }
     let col = |m: u32| {
-        let v = [("gridSpacing", num(4.0)), ("ballSize", num(100.0)), ("shading", num(0.0)), ("coloring", Value::Enum(m))];
+        let v = [("gridSpacing", num(4.0)), ("ballSize", num(40.0)), ("shading", num(0.0)), ("coloring", Value::Enum(m))];
         run("ec.sim.ccballaction", &v, src.clone(), 0.0)
     };
     let crisp = col(0);
-    // Flat, opaque balls of radius 2 centred on (4i + 2, 4j + 2): the pixel to the lower right
-    // of each centre is fully covered by its ball alone.
-    for j in 0..8i64 {
-        for i in 0..8i64 {
-            let (x, y) = (4 * i + 2, 4 * j + 2);
+    // AE 26.0 pitch = 2 * gridSpacing + 2 = 10 px, centres on pixel centres (10i + 5.5, 10j + 5.5):
+    // the pixel at each centre is fully covered by its ball alone.
+    for j in 0..3i64 {
+        for i in 0..3i64 {
+            let (x, y) = (10 * i + 5, 10 * j + 5);
             let (got, want) = (crisp.get(x, y), src.get(x, y));
             assert!((0..4).all(|k| (got[k] - want[k]).abs() < 1e-5), "ball ({i}, {j}): {got:?} vs the pixel {want:?}");
         }
     }
-    assert!(sum_diff(&crisp, &col(1)) > 1.0, "medium blends the pixels");
+    assert!(sum_diff(&crisp, &col(2)) > 1.0, "smooth averages across the cell");
 }
 
 /// #3197: a huge Shading (typed or from an expression) is clamped, so the balls stay finite.

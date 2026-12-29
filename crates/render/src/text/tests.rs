@@ -243,7 +243,7 @@ fn line_anchor_and_character_offset() {
     q.comp_mut(qid).unwrap().layers.push(l2);
     let want = bounds_of(&glyph_paths(&ctx(&q, qid, 0.0), &q.comp(qid).unwrap().layers[0]));
     assert!((got.width() - want.width()).abs() < 0.01 && (got.height() - want.height()).abs() < 0.01, "{got:?} {want:?}");
-    assert_eq!(substitute('A', &CharXf { char_offset: -64.0, char_range: 1, ..Default::default() }), Some(' '));
+    assert_eq!(substitute('A', &CharXf { char_offset: -64.0, char_range: 1, ..Default::default() }), Some('\u{1}'));
     assert_eq!(substitute('z', &CharXf { char_offset: 2.0, ..Default::default() }), Some('b'));
     assert_eq!(substitute('-', &CharXf { char_offset: 2.0, ..Default::default() }), None);
     assert_eq!(substitute('-', &CharXf { char_offset: 2.0, char_range: 1, ..Default::default() }), Some('/'));
