@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 effectcraft-aep = { workspace = true, features = ["mogrt"] }
 effectcraft-text = { workspace = true }
-craft-mogrt = { path = "../../../wave2-pinned/crates/mogrt", default-features = false }
+craft-mogrt = { workspace = true }
 effectcraft-engine = { workspace = true, features = ["mogrt"] }
 effectcraft-host = { workspace = true }
 effectcraft-automation = { workspace = true }

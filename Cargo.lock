@@ -1419,6 +1419,7 @@ dependencies = [
 [[package]]
 name = "craft-aaf"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-audio",
  "craft-cfb",
@@ -1429,6 +1430,7 @@ dependencies = [
 [[package]]
 name = "craft-aep"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-xml",
 ]
@@ -1446,6 +1448,7 @@ dependencies = [
 [[package]]
 name = "craft-appkit"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -1457,6 +1460,7 @@ dependencies = [
 [[package]]
 name = "craft-atomic"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "rustix 1.1.6",
  "winapi-util",
@@ -1465,6 +1469,7 @@ dependencies = [
 [[package]]
 name = "craft-audio"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-media",
  "craft-xml",
@@ -1477,6 +1482,7 @@ dependencies = [
 [[package]]
 name = "craft-automation"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "base64 0.23.1",
  "craft-behavior",
@@ -1501,6 +1507,7 @@ dependencies = [
 [[package]]
 name = "craft-behavior"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "accesskit",
  "bitflags 2.13.2",
@@ -1519,10 +1526,12 @@ dependencies = [
 [[package]]
 name = "craft-cfb"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 
 [[package]]
 name = "craft-cloud-ui"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "egui",
 ]
@@ -1530,6 +1539,7 @@ dependencies = [
 [[package]]
 name = "craft-cms"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "md-5",
  "rayon",
@@ -1538,10 +1548,12 @@ dependencies = [
 [[package]]
 name = "craft-codepage"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 
 [[package]]
 name = "craft-color"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde",
 ]
@@ -1549,6 +1561,7 @@ dependencies = [
 [[package]]
 name = "craft-color-transform"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-cms",
  "craft-color",
@@ -1558,6 +1571,7 @@ dependencies = [
 [[package]]
 name = "craft-control"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-ai-agents",
  "craft-atomic",
@@ -1573,6 +1587,7 @@ dependencies = [
 [[package]]
 name = "craft-control-protocol"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-jsonrpc",
  "getrandom 0.3.4",
@@ -1583,6 +1598,7 @@ dependencies = [
 [[package]]
 name = "craft-dds"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "rayon",
 ]
@@ -1590,6 +1606,7 @@ dependencies = [
 [[package]]
 name = "craft-doc"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "blake3",
  "craft-ecproj-format",
@@ -1605,6 +1622,7 @@ dependencies = [
 [[package]]
 name = "craft-docpath"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde",
 ]
@@ -1612,6 +1630,7 @@ dependencies = [
 [[package]]
 name = "craft-dpx"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1619,6 +1638,7 @@ dependencies = [
 [[package]]
 name = "craft-ecproj-format"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde",
  "serde_json",
@@ -1628,10 +1648,12 @@ dependencies = [
 [[package]]
 name = "craft-eps"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 
 [[package]]
 name = "craft-exr"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "exr",
  "flate2",
@@ -1644,6 +1666,7 @@ dependencies = [
 [[package]]
 name = "craft-flags"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-atomic",
  "dirs",
@@ -1653,6 +1676,7 @@ dependencies = [
 [[package]]
 name = "craft-font-catalog"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "encoding_rs",
  "harfrust 0.13.3",
@@ -1667,10 +1691,12 @@ dependencies = [
 [[package]]
 name = "craft-fonts-build"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 
 [[package]]
 name = "craft-frame"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-color",
  "craft-time",
@@ -1681,6 +1707,7 @@ dependencies = [
 [[package]]
 name = "craft-geom"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "kurbo",
  "serde",
@@ -1689,6 +1716,7 @@ dependencies = [
 [[package]]
 name = "craft-gif"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "gif",
  "image",
@@ -1697,6 +1725,7 @@ dependencies = [
 [[package]]
 name = "craft-hdr"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1704,6 +1733,7 @@ dependencies = [
 [[package]]
 name = "craft-host"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "bitflags 2.13.2",
  "craft-i18n",
@@ -1716,6 +1746,7 @@ dependencies = [
 [[package]]
 name = "craft-i18n"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "brotli",
  "brotli-decompressor",
@@ -1745,6 +1776,7 @@ dependencies = [
 [[package]]
 name = "craft-image-codecs"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "bytemuck",
  "craft-cms",
@@ -1773,6 +1805,7 @@ dependencies = [
 [[package]]
 name = "craft-jpeg"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1780,6 +1813,7 @@ dependencies = [
 [[package]]
 name = "craft-jsonrpc"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde_json",
 ]
@@ -1787,6 +1821,7 @@ dependencies = [
 [[package]]
 name = "craft-keymap"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-host",
  "craft-i18n",
@@ -1801,6 +1836,7 @@ dependencies = [
 [[package]]
 name = "craft-lottie"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-zip",
  "serde_json",
@@ -1810,6 +1846,7 @@ dependencies = [
 [[package]]
 name = "craft-media"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "chrono",
  "serde",
@@ -1819,6 +1856,7 @@ dependencies = [
 [[package]]
 name = "craft-media-source"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-audio",
  "craft-color",
@@ -1834,6 +1872,7 @@ dependencies = [
 [[package]]
 name = "craft-mesh"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-zip",
  "rayon",
@@ -1844,6 +1883,7 @@ dependencies = [
 [[package]]
 name = "craft-metadata"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "brotli-decompressor",
  "chrono",
@@ -1855,6 +1895,7 @@ dependencies = [
 [[package]]
 name = "craft-mime"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "chrono",
  "craft-codepage",
@@ -1864,6 +1905,7 @@ dependencies = [
 [[package]]
 name = "craft-mogrt"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-aep",
  "craft-zip",
@@ -1876,6 +1918,7 @@ dependencies = [
 [[package]]
 name = "craft-nightly"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "uds_windows",
  "winsafe",
@@ -1884,6 +1927,7 @@ dependencies = [
 [[package]]
 name = "craft-pathops"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-geom",
  "kurbo",
@@ -1894,6 +1938,7 @@ dependencies = [
 [[package]]
 name = "craft-pcraft-format"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "flate2",
  "serde",
@@ -1904,6 +1949,7 @@ dependencies = [
 [[package]]
 name = "craft-pdf"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "hayro-syntax",
  "serde",
@@ -1913,6 +1959,7 @@ dependencies = [
 [[package]]
 name = "craft-platform"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "arboard",
  "async-channel",
@@ -1959,6 +2006,7 @@ dependencies = [
 [[package]]
 name = "craft-png"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "png 0.18.1",
  "thiserror 2.0.21",
@@ -1967,6 +2015,7 @@ dependencies = [
 [[package]]
 name = "craft-preview-policy"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde",
 ]
@@ -1974,6 +2023,7 @@ dependencies = [
 [[package]]
 name = "craft-prproj"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "base64 0.23.1",
  "craft-timeline",
@@ -1987,6 +2037,7 @@ dependencies = [
 [[package]]
 name = "craft-ps"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-eps",
  "kurbo",
@@ -1999,6 +2050,7 @@ dependencies = [
 [[package]]
 name = "craft-psd"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -2009,6 +2061,7 @@ dependencies = [
 [[package]]
 name = "craft-quit"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "dispatch2",
  "objc2 0.6.5",
@@ -2020,6 +2073,7 @@ dependencies = [
 [[package]]
 name = "craft-raw"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-tiff",
  "miniz_oxide 0.9.1",
@@ -2033,6 +2087,7 @@ dependencies = [
 [[package]]
 name = "craft-settings"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-atomic",
  "craft-host",
@@ -2049,10 +2104,12 @@ dependencies = [
 [[package]]
 name = "craft-sniff"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 
 [[package]]
 name = "craft-svg"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-geom",
  "craft-pathops",
@@ -2069,6 +2126,7 @@ dependencies = [
 [[package]]
 name = "craft-texture"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -2076,6 +2134,7 @@ dependencies = [
 [[package]]
 name = "craft-tga"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -2083,6 +2142,7 @@ dependencies = [
 [[package]]
 name = "craft-theme"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "bitflags 2.13.2",
  "craft-tracked",
@@ -2097,6 +2157,7 @@ dependencies = [
 [[package]]
 name = "craft-tiff"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2106,6 +2167,7 @@ dependencies = [
 [[package]]
 name = "craft-time"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2114,6 +2176,7 @@ dependencies = [
 [[package]]
 name = "craft-timeline"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-time",
  "craft-xml",
@@ -2125,10 +2188,12 @@ dependencies = [
 [[package]]
 name = "craft-tracked"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 
 [[package]]
 name = "craft-ui"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-cloud-ui",
  "craft-ui-canvas",
@@ -2142,6 +2207,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-canvas"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-behavior",
  "craft-i18n",
@@ -2158,6 +2224,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-contract"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "accesskit",
  "craft-behavior",
@@ -2199,6 +2266,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-macros"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2209,6 +2277,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-panels"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-behavior",
  "craft-host",
@@ -2226,6 +2295,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-patterns"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-behavior",
  "craft-host",
@@ -2247,6 +2317,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-shell"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-behavior",
  "craft-host",
@@ -2266,6 +2337,7 @@ dependencies = [
 [[package]]
 name = "craft-ui-widgets"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-behavior",
  "craft-host",
@@ -2285,6 +2357,7 @@ dependencies = [
 [[package]]
 name = "craft-update"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2316,6 +2389,7 @@ dependencies = [
 [[package]]
 name = "craft-vectorcraft-format"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "flate2",
  "serde",
@@ -2326,6 +2400,7 @@ dependencies = [
 [[package]]
 name = "craft-video"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-media",
  "rav1e",
@@ -2336,6 +2411,7 @@ dependencies = [
 [[package]]
 name = "craft-wayland"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "raw-window-handle",
  "rustix 1.1.6",
@@ -2347,6 +2423,7 @@ dependencies = [
 [[package]]
 name = "craft-webp"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "image",
  "thiserror 2.0.21",
@@ -2355,6 +2432,7 @@ dependencies = [
 [[package]]
 name = "craft-win32"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "windows-sys 0.61.2",
  "winsafe",
@@ -2363,6 +2441,7 @@ dependencies = [
 [[package]]
 name = "craft-window"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "craft-appkit",
  "craft-atomic",
@@ -2387,6 +2466,7 @@ dependencies = [
 [[package]]
 name = "craft-xml"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "quick-xml 0.41.0",
  "serde",
@@ -2396,6 +2476,7 @@ dependencies = [
 [[package]]
 name = "craft-y4m"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -2403,6 +2484,7 @@ dependencies = [
 [[package]]
 name = "craft-zip"
 version = "0.1.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -4843,6 +4925,7 @@ checksum = "9f4d0e94ddd48749f06bbe4e5389fb9799a0c45bcaf00495042076ef05e3241a"
 [[package]]
 name = "hayro-jbig2"
 version = "0.3.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "hayro-ccitt",
 ]
@@ -4856,6 +4939,7 @@ checksum = "c75ab947623ef4ccaa7acf0579edf7cbb5a73838e3839a7be73335e522f433a1"
 [[package]]
 name = "hayro-syntax"
 version = "0.7.2"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "hayro-jbig2",
  "hayro-jpeg2000",
@@ -5649,6 +5733,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 [[package]]
 name = "linesweeper"
 version = "0.5.0"
+source = "git+https://github.com/Rich-McGrath/craft-libs?rev=6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be#6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be"
 dependencies = [
  "arrayvec",
  "kurbo",

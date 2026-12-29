@@ -13,7 +13,7 @@ workspace = true
 mogrt = ["dep:craft-mogrt"]
 
 [dependencies]
-craft-mogrt = { path = "../../../wave2-pinned/crates/mogrt", optional = true, default-features = false }
+craft-mogrt = { workspace = true, optional = true }
 craft-mime = { workspace = true }
 craft-aep = { workspace = true }
 craft-cms = { workspace = true }

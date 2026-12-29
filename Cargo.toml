@@ -32,6 +32,7 @@ craft-lottie = { version = "0.1.0", git = "https://github.com/storytold/craft-li
 craft-mesh = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264", default-features = false, features = ["stl", "obj", "gltf", "fbx"] }
 craft-texture = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264", default-features = false }
 craft-aep = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
+craft-mogrt = { version = "0.1.0", git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be", default-features = false }
 craft-doc = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
 craft-vectorcraft-format = { version = "0.1.0", git = "https://github.com/storytold/craft-libs", rev = "a754ce614e68eaa6f767c8ede383085666f89264" }
 # craft-update: app-specific pretend versions apply to startup and manual checks.
@@ -265,9 +266,9 @@ lto = "thin"
 codegen-units = 1
 
 [patch.crates-io]
-hayro-syntax = { path = "../wave2-pinned/vendor/hayro-syntax" }
-hayro-jbig2 = { path = "../wave2-pinned/vendor/hayro-jbig2" }
-linesweeper = { path = "../wave2-pinned/vendor/linesweeper" }
+hayro-syntax = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be", version = "=0.7.2" }
+hayro-jbig2 = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be", version = "=0.3.0" }
+linesweeper = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be", version = "=0.5.0" }
 ecolor = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
 emath = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
 epaint = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6b677b902a02534d4583043c4c" }
@@ -283,84 +284,84 @@ eframe = { git = "https://github.com/storytold/egui.git", rev = "327a96f97134fe6
 # build, which uses vendored sources, fail (`cargo xtask lock-patches`).
 winit = { git = "https://github.com/storytold/winit.git", rev = "60d49bec0ab21a0f085dd0f89587771d42fdeda4" }
 
-# Keep transitive workspace consumers on the same local revision.
+# Keep transitive workspace consumers on the same pinned recovery/ae-package revision.
 [patch."https://github.com/storytold/craft-libs"]
-craft-aaf = { path = "../wave2-pinned/crates/aaf" }
-craft-appkit = { path = "../wave2-pinned/crates/appkit" }
-craft-atomic = { path = "../wave2-pinned/crates/atomic" }
-craft-audio = { path = "../wave2-pinned/crates/audio" }
-craft-behavior = { path = "../wave2-pinned/crates/behavior" }
-craft-cfb = { path = "../wave2-pinned/crates/cfb" }
-craft-cloud-ui = { path = "../wave2-pinned/crates/cloud-ui" }
-craft-cms = { path = "../wave2-pinned/crates/cms" }
-craft-codepage = { path = "../wave2-pinned/crates/codepage" }
-craft-color = { path = "../wave2-pinned/crates/color" }
-craft-color-transform = { path = "../wave2-pinned/crates/color-transform" }
-craft-dds = { path = "../wave2-pinned/crates/dds" }
-craft-doc = { path = "../wave2-pinned/crates/doc" }
-craft-docpath = { path = "../wave2-pinned/crates/docpath" }
-craft-dpx = { path = "../wave2-pinned/crates/dpx" }
-craft-ecproj-format = { path = "../wave2-pinned/crates/ecproj-format" }
-craft-exr = { path = "../wave2-pinned/crates/exr" }
-craft-font-catalog = { path = "../wave2-pinned/crates/font-catalog" }
-craft-fonts-build = { path = "../wave2-pinned/crates/fonts-build" }
-craft-frame = { path = "../wave2-pinned/crates/frame" }
-craft-geom = { path = "../wave2-pinned/crates/geom" }
-craft-hdr = { path = "../wave2-pinned/crates/hdr" }
-craft-host = { path = "../wave2-pinned/crates/host" }
-craft-i18n = { path = "../wave2-pinned/crates/i18n" }
-craft-image-codecs = { path = "../wave2-pinned/crates/image-codecs" }
-craft-jpeg = { path = "../wave2-pinned/crates/jpeg" }
-craft-keymap = { path = "../wave2-pinned/crates/keymap" }
-craft-media = { path = "../wave2-pinned/crates/media" }
-craft-media-source = { path = "../wave2-pinned/crates/media-source" }
-craft-metadata = { path = "../wave2-pinned/crates/metadata" }
-craft-pathops = { path = "../wave2-pinned/crates/pathops" }
-craft-pcraft-format = { path = "../wave2-pinned/crates/pcraft-format" }
-craft-pdf = { path = "../wave2-pinned/crates/pdf" }
-craft-platform = { path = "../wave2-pinned/crates/platform" }
-craft-prproj = { path = "../wave2-pinned/crates/prproj" }
-craft-psd = { path = "../wave2-pinned/crates/psd" }
-craft-quit = { path = "../wave2-pinned/crates/quit" }
-craft-raw = { path = "../wave2-pinned/crates/raw" }
-craft-settings = { path = "../wave2-pinned/crates/settings" }
-craft-sniff = { path = "../wave2-pinned/crates/sniff" }
-craft-svg = { path = "../wave2-pinned/crates/svg" }
-craft-texture = { path = "../wave2-pinned/crates/texture" }
-craft-tga = { path = "../wave2-pinned/crates/tga" }
-craft-theme = { path = "../wave2-pinned/crates/theme" }
-craft-tiff = { path = "../wave2-pinned/crates/tiff" }
-craft-time = { path = "../wave2-pinned/crates/time" }
-craft-timeline = { path = "../wave2-pinned/crates/timeline" }
-craft-tracked = { path = "../wave2-pinned/crates/tracked" }
-craft-ui = { path = "../wave2-pinned/crates/ui" }
-craft-ui-canvas = { path = "../wave2-pinned/crates/ui-canvas" }
-craft-ui-contract = { path = "../wave2-pinned/crates/ui-contract" }
-craft-ui-macros = { path = "../wave2-pinned/crates/ui-macros" }
-craft-ui-panels = { path = "../wave2-pinned/crates/ui-panels" }
-craft-ui-patterns = { path = "../wave2-pinned/crates/ui-patterns" }
-craft-ui-shell = { path = "../wave2-pinned/crates/ui-shell" }
-craft-ui-widgets = { path = "../wave2-pinned/crates/ui-widgets" }
-craft-update = { path = "../wave2-pinned/crates/update" }
-craft-vectorcraft-format = { path = "../wave2-pinned/crates/vectorcraft-format" }
-craft-video = { path = "../wave2-pinned/crates/video" }
-craft-win32 = { path = "../wave2-pinned/crates/win32" }
-craft-window = { path = "../wave2-pinned/crates/window" }
-craft-xml = { path = "../wave2-pinned/crates/xml" }
-craft-y4m = { path = "../wave2-pinned/crates/y4m" }
-craft-aep = { path = "../wave2-pinned/crates/aep" }
-craft-automation = { path = "../wave2-pinned/crates/automation" }
-craft-control = { path = "../wave2-pinned/crates/control" }
-craft-control-protocol = { path = "../wave2-pinned/crates/control-protocol" }
-craft-eps = { path = "../wave2-pinned/crates/eps" }
-craft-flags = { path = "../wave2-pinned/crates/flags" }
-craft-gif = { path = "../wave2-pinned/crates/gif" }
-craft-jsonrpc = { path = "../wave2-pinned/crates/jsonrpc" }
-craft-lottie = { path = "../wave2-pinned/crates/lottie" }
-craft-mesh = { path = "../wave2-pinned/crates/mesh" }
-craft-mime = { path = "../wave2-pinned/crates/mime" }
-craft-nightly = { path = "../wave2-pinned/crates/nightly" }
-craft-preview-policy = { path = "../wave2-pinned/crates/preview-policy" }
-craft-ps = { path = "../wave2-pinned/crates/ps" }
-craft-webp = { path = "../wave2-pinned/crates/webp" }
-craft-zip = { path = "../wave2-pinned/crates/zip" }
+craft-aaf = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-appkit = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-atomic = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-audio = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-behavior = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-cfb = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-cloud-ui = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-cms = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-codepage = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-color = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-color-transform = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-dds = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-doc = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-docpath = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-dpx = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ecproj-format = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-exr = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-font-catalog = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-fonts-build = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-frame = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-geom = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-hdr = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-host = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-i18n = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-image-codecs = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-jpeg = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-keymap = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-media = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-media-source = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-metadata = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-pathops = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-pcraft-format = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-pdf = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-platform = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-prproj = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-psd = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-quit = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-raw = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-settings = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-sniff = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-svg = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-texture = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-tga = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-theme = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-tiff = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-time = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-timeline = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-tracked = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-canvas = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-contract = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-macros = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-panels = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-patterns = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-shell = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ui-widgets = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-update = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-vectorcraft-format = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-video = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-win32 = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-window = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-xml = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-y4m = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-aep = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-automation = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-control = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-control-protocol = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-eps = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-flags = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-gif = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-jsonrpc = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-lottie = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-mesh = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-mime = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-nightly = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-preview-policy = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-ps = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-webp = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
+craft-zip = { git = "https://github.com/Rich-McGrath/craft-libs", rev = "6f84bbc9eaaa87ceb041eb4670ebec064fb8b5be" }
