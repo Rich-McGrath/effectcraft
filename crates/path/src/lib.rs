@@ -314,6 +314,10 @@ pub fn fill_coverage(paths: &[BezPath], m: &Mat3, w: u32, h: u32, rule: FillRule
         all.extend(p.elements().iter().copied());
     }
     let Some(sp) = to_skia(&all) else { return out };
+    let sb = sp.bounds();
+    if sb.width() <= 0.0 || sb.height() <= 0.0 {
+        return out;
+    }
     let fr = match rule {
         FillRule::NonZero => tiny_skia::FillRule::Winding,
         FillRule::EvenOdd => tiny_skia::FillRule::EvenOdd,

@@ -402,7 +402,7 @@ pub const EFFECTS: &[EffectMap] = &[
             pm(4, K::FixedSlider, "projectionDistance", Conv::Plain { valid_max: 100.0 }),
             pm(5, K::FixedSlider, "softness", Conv::Plain { valid_max: 100.0 }),
             pm(6, K::Popup, "render", Conv::Popup { default: 1, items: &["Regular", "Glass Edge"] }),
-            pm(7, K::FixedSlider, "colorInfluence", Conv::Percent { valid_max: 2.0 }),
+            pm_limited(7, K::FixedSlider, "colorInfluence", Conv::Factor { valid_max: 2.0, factor: 100.0 }, 0., 100.),
             pm(8, K::Checkbox, "shadowOnly", Conv::Checkbox),
             pm(9, K::Checkbox, "resizeLayer", Conv::Checkbox),
         ],
@@ -421,7 +421,7 @@ pub const EFFECTS: &[EffectMap] = &[
         "ADBE Unsharp Mask2",
         "ec.blur.unsharp",
         &[
-            pm(1, K::FixedSlider, "amount", Conv::Plain { valid_max: 500.0 }),
+            pm_limited(1, K::FixedSlider, "amount", Conv::Plain { valid_max: 500.0 }, 0., 500.),
             pm(2, K::FixedSlider, "radius", Conv::Plain { valid_max: 500.0 }),
             pm(3, K::FixedSlider, "threshold", Conv::Factor { valid_max: 1.0, factor: 255.0 }),
         ],
@@ -468,7 +468,7 @@ pub const EFFECTS: &[EffectMap] = &[
         "CC Ball Action",
         "ec.sim.ccballaction",
         &[
-            pm(1, K::FixedSlider, "scatter", Conv::Plain { valid_max: 1024.0 }),
+            pm_limited(1, K::FixedSlider, "scatter", Conv::Plain { valid_max: 1024.0 }, 0., 2000.),
             pm(
                 2,
                 K::Popup,
@@ -500,7 +500,7 @@ pub const EFFECTS: &[EffectMap] = &[
                 },
             ),
             pm(5, K::Angle, "twistAngle", Conv::Angle),
-            pm(6, K::IntSlider, "gridSpacing", Conv::Plain { valid_max: 50.0 }),
+            pm_limited(6, K::IntSlider, "gridSpacing", Conv::Plain { valid_max: 50.0 }, 1., 200.),
             pm_limited(7, K::FixedSlider, "ballSize", Conv::Plain { valid_max: 2000.0 }, 0., 400.),
             pm(8, K::Angle, "scatterMotion", Conv::Angle),
             pm(9, K::Popup, "coloring", Conv::Popup { default: 2, items: &["Crisp", "Medium", "Smooth"] }),
@@ -1333,6 +1333,11 @@ pub const EFFECTS: &[EffectMap] = &[
     fx("ADBE Checkbox Control", "ec.control.checkbox", &[pm(1, K::Checkbox, "checkbox", Conv::Checkbox)]),
     fx("ADBE Color Control", "ec.control.color", &[pm(1, K::Color, "color", Conv::Color)]),
     fx("ADBE Point Control", "ec.control.point", &[pm(1, K::Point, "point", Conv::Point)]),
+    fx(
+        "ADBE Dropdown Control",
+        "ec.control.dropdown",
+        &[pm(1, K::Popup, "menu", Conv::Popup { default: 1, items: &["Item 1", "Item 2", "Item 3"] })],
+    ),
 ];
 
 /// Exposure's three sliders, by their valid maximum in the file (389).
@@ -1394,6 +1399,8 @@ pub fn popup_alias(key: &str) -> Option<&'static str> {
         "activé" => "on",
         "désactivé" => "off",
         "désactivé pour la couleur 32 bpc" => "off for 32 bpc color",
+        // CC RepeTile: AE names Checker Flip "Checker 180 deg".
+        "checker 180 deg" => "checker flip",
         _ => return None,
     })
 }

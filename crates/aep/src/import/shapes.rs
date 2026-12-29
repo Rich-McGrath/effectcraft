@@ -197,9 +197,8 @@ fn item(match_name: &str, g: &AepGroup<'_, '_>, depth: usize, cx: &mut Cx<'_, '_
             } else {
                 stroke_common(&mut s, g, cx);
             }
-            // Highlight length and angle are stored, but only their default 0 is sampled (332).
-            not_zero(g, "ADBE Vector Grad HiLite Length", "gradient highlight length", cx);
-            not_zero(g, "ADBE Vector Grad HiLite Angle", "gradient highlight angle", cx);
+            set(&mut s, "highlightLength", g, "ADBE Vector Grad HiLite Length", Kind::Number, cx);
+            set(&mut s, "highlightAngle", g, "ADBE Vector Grad HiLite Angle", Kind::Number, cx);
             let mut known: Vec<&str> = vec![
                 "ADBE Vector Grad Type",
                 "ADBE Vector Grad Start Pt",
@@ -479,6 +478,7 @@ fn not_default(g: &AepGroup<'_, '_>, match_name: &str, what: &str, cx: &mut Cx<'
 
 /// Reports a property whose only sampled value is 0 (a record in the default state, as above,
 /// holds nothing to lose).
+#[cfg(test)]
 fn not_zero(g: &AepGroup<'_, '_>, match_name: &str, what: &str, cx: &mut Cx<'_, '_>) {
     if let Some(PropNode::Property(p)) = g.get(match_name)
         && stored(&p)
@@ -537,7 +537,7 @@ mod tests {
     fn a_default_state_record_is_no_loss() {
         assert_eq!(reported("ADBE Vector Shape Direction", 3, 2.0, not_default), 0);
         assert_eq!(reported("ADBE Vector Shape Direction", 1, 2.0, not_default), 1);
-        assert_eq!(reported("ADBE Vector Grad HiLite Length", 3, 5.0, not_zero), 0);
-        assert_eq!(reported("ADBE Vector Grad HiLite Length", 1, 5.0, not_zero), 1);
+        assert_eq!(reported("ADBE Vector Taper Start Length", 3, 5.0, not_zero), 0);
+        assert_eq!(reported("ADBE Vector Taper Start Length", 1, 5.0, not_zero), 1);
     }
 }

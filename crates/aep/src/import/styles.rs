@@ -99,11 +99,14 @@ pub(crate) fn import_layer_styles(layer: &AepLayer<'_, '_>, l: &mut Layer, gl: &
         let Some(prefix) = e.match_name.strip_suffix("/enabled") else { continue };
         let flags = g.flags();
         // Bit 0 is the eye (as on shape items): 1 applied, 0 applied but switched off (988).
-        // 2 (FLAGS_UNUSED) is not applied; 3 is applied with the eye on (#4601: bit 1 set too,
-        // the group holds written parameter records), so it is imported like 1. Any other
+        // 2 (FLAGS_UNUSED) is not applied; 3 with no written parameter records is also not
+        // applied (AE 26.0 reports enabled=false, canSetEnabled=false, active=false). State 3
+        // WITH written parameter records (#4601) is an applied style with the eye on. Any other
         // state is undocumented: report it rather than guess whether the style is drawn.
+        let has_records = g.entries().iter().any(|r| r.match_name != "ADBE Group End");
         let on = match flags {
             Some(sm::FLAGS_UNUSED) => continue,
+            Some(3) if !has_records => continue,
             Some(0) => false,
             Some(1 | 3) => true,
             Some(f) => {

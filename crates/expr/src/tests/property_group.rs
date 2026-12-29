@@ -123,3 +123,21 @@ fn property_group_out_of_range_is_an_error_not_a_crash() {
     // A fractional count rounds down, as an index does.
     assert_close!(f.shape_num(SCALE_2, "thisProperty.propertyGroup(2.7).propertyIndex"), 2.0);
 }
+
+#[test]
+fn text_animator_property_and_selector_shortcuts_work() {
+    let mut f = fx();
+    let anim = group_push(&mut f.p, |ids| {
+        let mut fill = build::text_anim_props(ids, "fillColor", false);
+        fill[0].value = Value::Color([0.8, 0.2, 0.4, 1.0]);
+        build::text_animator(ids, "Animator 1", fill)
+    });
+    f.layer_mut(f.title).props.group_mut("text/animators").unwrap().children.push(anim.into());
+    let v = f
+        .ev(f.title, ROT, "var c = text.animator('Animator 1').property.fillColor / 2; c[0] * 100 + c[1] * 10 + c[2]", 0.0)
+        .unwrap()
+        .as_f64();
+    assert_close!(v, 40.0 + 1.0 + 0.2);
+    let end = f.ev(f.title, ROT, "text.animator(1).selector('Range Selector 1').end", 0.0).unwrap().as_f64();
+    assert_close!(end, 100.0);
+}

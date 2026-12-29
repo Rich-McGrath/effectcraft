@@ -427,7 +427,7 @@ function rgbToHsl(c) {
 
 function hslToRgb(c) {
   c = __v(c);
-  var h = c[0], s = c[1], l = c[2], a = c.length > 3 ? c[3] : 1;
+  var h = Math.max(0, Math.min(1, c[0])), s = Math.max(0, Math.min(1, c[1])), l = Math.max(0, Math.min(1, c[2])), a = c.length > 3 ? c[3] : 1;
   if (s === 0) return [l, l, l, a];
   var hue = function (p, q, t) {
     if (t < 0) t += 1;
@@ -884,6 +884,14 @@ var __GroupProto = {
     var inner = __child(this.__c, this.__l, this.__p, 'contents');
     return (inner !== undefined && inner.__isGroup ? inner : this).__get(k);
   },
+  animator: function (k) {
+    var inner = __child(this.__c, this.__l, this.__p, 'animators');
+    return (inner !== undefined && inner.__isGroup ? inner : this).__get(k);
+  },
+  selector: function (k) {
+    var inner = __child(this.__c, this.__l, this.__p, 'selectors');
+    return (inner !== undefined && inner.__isGroup ? inner : this).__get(k);
+  },
   get name() { return this.__info[2]; },
   get matchName() { return this.__info[3]; },
   get numProperties() { return this.__info[4]; },
@@ -897,6 +905,12 @@ var __groupHandler = {
   get: function (t, k) {
     // A mask's Invert switch (an effect's own parameter named Invert is a child, so only masks answer here).
     if (k === 'invert' && typeof t.__info[6] === 'boolean') return t.__info[6];
+    // On a Text Animator group, `.property` is the AE `TextAnimatorProperties` child group
+    // (`text.animator("Animator 1").property.fillColor` or `.property("Fill Color")`).
+    if (k === 'property' && t.__info[3] === 'animator') {
+      var props = __child(t.__c, t.__l, t.__p, 'properties');
+      if (props !== undefined && props.__isGroup) return props;
+    }
     if (typeof k !== 'string' || k in t) return t[k];
     return __child(t.__c, t.__l, t.__p, k);
   },

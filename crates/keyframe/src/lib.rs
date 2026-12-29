@@ -234,9 +234,26 @@ fn solve_u(x0: f64, x1: f64, x2: f64, x3: f64, x: f64) -> f64 {
 /// with normalised out/in speeds (speed × duration / Δvalue) and influences.
 pub fn ease_progress(out_speed_n: f64, out_inf: f64, in_speed_n: f64, in_inf: f64, x: f64) -> f64 {
     // The time handles may cross. AE keeps both influences; rescaling them changes the ease.
-    let (i0, i1) = (out_inf.clamp(0.0, 1.0), in_inf.clamp(0.0, 1.0));
-    let u = solve_u(0.0, i0, 1.0 - i1, 1.0, x);
-    bez(0.0, out_speed_n * i0, 1.0 - in_speed_n * i1, 1.0, u)
+    // For monotone 0..1 progress (spatial paths, orientation arcs), AE ray-clips any handle
+    // whose tangent would leave [0, 1] back onto y = 0 or y = 1 along its slope ray.
+    let i0 = out_inf.clamp(0.0, 1.0);
+    let (mut x1, mut y1) = (i0, out_speed_n * i0);
+    if y1 > 1.0 && out_speed_n > 0.0 {
+        x1 = (1.0 / out_speed_n).clamp(0.0, x1);
+        y1 = 1.0;
+    } else if y1 < 0.0 {
+        y1 = 0.0;
+    }
+    let i1 = in_inf.clamp(0.0, 1.0);
+    let (mut x2, mut y2) = (1.0 - i1, 1.0 - in_speed_n * i1);
+    if y2 < 0.0 && in_speed_n > 0.0 {
+        x2 = (1.0 - 1.0 / in_speed_n).clamp(x2, 1.0);
+        y2 = 0.0;
+    } else if y2 > 1.0 {
+        y2 = 1.0;
+    }
+    let u = solve_u(0.0, x1, x2, 1.0, x);
+    bez(0.0, y1, y2, 1.0, u)
 }
 
 /// Whether control point `c` lies on the segment `a`–`b` (within rounding), so a cubic with

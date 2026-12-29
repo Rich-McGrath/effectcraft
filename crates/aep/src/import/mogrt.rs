@@ -19,9 +19,13 @@ fn property(layer: &Layer, path: &[(String, u32)]) -> Option<u64> {
         [(a, _), (b, _)] if a == "ADBE Text Properties" && b == "ADBE Text Document" => Some(layer.props.prop("text/sourceText")?.uid),
         [(a, _), (b, _)] if a == "ADBE Transform Group" => {
             let id = match b.as_str() {
+                "ADBE Anchor Point" => "anchor",
                 "ADBE Position" => "position",
                 "ADBE Opacity" => "opacity",
                 "ADBE Scale" => "scale",
+                "ADBE Orientation" => "orientation",
+                "ADBE Rotate X" => "rotationX",
+                "ADBE Rotate Y" => "rotationY",
                 "ADBE Rotate Z" => "rotation",
                 "ADBE Position_0" => "positionX",
                 "ADBE Position_1" => "positionY",
@@ -31,26 +35,33 @@ fn property(layer: &Layer, path: &[(String, u32)]) -> Option<u64> {
             Some(layer.transform()?.get(id)?.uid)
         }
         [(a, _), (name, slot), (parameter, n)] if a == "ADBE Effect Parade" => {
-            let fx = layer.effects()?.groups().nth(*slot as usize)?;
             let map = crate::effect_map::by_match_name(name)?;
-            if !matches!(&fx.kind,GroupKind::Effect{effect} if effect==map.effect) || parameter != &format!("{name}-{n:04}") {
+            if parameter != &format!("{name}-{n:04}") {
                 return None;
             }
             let param = map.params.iter().find(|p| p.index == *n as usize)?;
-            Some(fx.get(param.target)?.uid)
+            let effects = layer.effects()?;
+            let is_match = |g: &&effectcraft_project::PropGroup| matches!(&g.kind, GroupKind::Effect { effect } if effect == map.effect);
+            let fx = effects.groups().nth(*slot as usize).filter(is_match).or_else(|| {
+                let mut matches = effects.groups().filter(is_match);
+                let first = matches.next()?;
+                matches.next().is_none().then_some(first)
+            })?;
+            Some(fx.prop(param.target)?.uid)
         }
         _ => None,
     }
 }
 
-fn target(project: &Project, ids: &SourceIds, b: &AeBinding) -> Option<EgKind> {
+fn target(project: &Project, ids: &SourceIds, owner: ItemId, b: &AeBinding) -> Option<EgKind> {
     let comp = *ids.comps.get(&b.target_comp)?;
     let layer = *ids.layers.get(&(b.target_comp, b.target_layer))?;
     let l = project.comp(comp)?.layer(layer)?;
+    let nested = (comp != owner).then_some(comp);
     if matches!(b.path.as_slice(),[(a,_),(b,_)] if a=="ADBE Source Options Group" && b=="ADBE Layer Source Alternate") {
-        return Some(EgKind::Media { layer });
+        return Some(EgKind::Media { comp: nested, layer });
     }
-    Some(EgKind::Property { layer, prop: property(l, &b.path)?, links: Vec::new() })
+    Some(EgKind::Property { comp: nested, layer, prop: property(l, &b.path)?, links: Vec::new() })
 }
 
 /// Attach controls to their declaring panel. A target can live in a nested composition.
@@ -67,14 +78,14 @@ pub fn bind(project: &mut Project, ids: &SourceIds, package: &AeMogrtPackage) ->
         let mut resolve = || {
             let first = paths.next()?;
             let owner = *ids.comps.get(&first.panel_comp)?;
-            let mut kind = target(project, ids, first)?;
+            let mut kind = target(project, ids, owner, first)?;
             for b in paths.by_ref() {
                 if b.panel_comp != first.panel_comp {
                     return None;
                 }
-                let EgKind::Property { layer, prop, .. } = target(project, ids, b)? else { return None };
+                let EgKind::Property { comp, layer, prop, .. } = target(project, ids, owner, b)? else { return None };
                 let EgKind::Property { links, .. } = &mut kind else { return None };
-                links.push(EgLink { layer, prop });
+                links.push(EgLink { comp, layer, prop });
             }
             Some((owner, kind))
         };

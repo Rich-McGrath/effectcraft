@@ -353,6 +353,8 @@ impl<'a> Resolver<'a> {
             property_overrides: if same_comp { self.ctx.property_overrides } else { &[] },
             media_overrides: if same_comp { self.ctx.media_overrides } else { &[] },
             reads: self.ctx.reads,
+            fonts: self.ctx.fonts,
+            cancel: self.ctx.cancel,
         })
     }
     fn prop(&self, c: u64, l: u64, path: &str) -> Option<(&'a Layer, &'a Property)> {
@@ -420,6 +422,67 @@ impl<'a> Resolver<'a> {
             .unwrap_or_else(|| g.children.iter().position(|c| c.uid() == n.uid()).unwrap_or(0) + 1);
         let path = if group.is_empty() { format!("@{}", n.uid()) } else { format!("{group}/@{}", n.uid()) };
         Some(node_resp(path, n, index))
+    }
+
+    fn resolve_value(&self, comp: u64, layer: u64, path: &str, t: u64, pre: bool) -> Option<Resp> {
+        let (l, p) = self.prop(comp, layer, path)?;
+        let t = f64::from_bits(t);
+        let ctx = self.ctx_at(comp, t)?;
+        let v = if pre {
+            let lt = l.layer_time(Tick::from_seconds_f64(t));
+            if p.match_id == "position"
+                && let Some(tr) = l.transform()
+                && let Some(px) = tr.get("positionX")
+                && tr.get("position").is_some_and(|pos| pos.uid == p.uid)
+            {
+                let x = ctx.effective_property(l, px).value_at(lt).as_f64();
+                let y = tr.get("positionY").map(|a| ctx.effective_property(l, a).value_at(lt).as_f64()).unwrap_or(0.0);
+                let z = tr.get("positionZ").map(|a| ctx.effective_property(l, a).value_at(lt).as_f64()).unwrap_or(0.0);
+                Value::Vec3([x, y, z])
+            } else {
+                ctx.effective_property(l, p).value_at(lt)
+            }
+        } else {
+            ctx.value(l, p)
+        };
+        Some(value_resp(&v, prop_dims(l, p)))
+    }
+
+    fn resolve_source_rect(&self, comp: u64, layer: u64, t: u64, extents: bool) -> Option<Resp> {
+        let l = self.layer(comp, layer)?;
+        let ctx = self.ctx_at(comp, f64::from_bits(t))?;
+        let r = match &l.source {
+            LayerSource::Text => {
+                if extents {
+                    let mut box4: Option<[f64; 4]> = None;
+                    if let Some(geom) = effectcraft_render::text::text_geom(&ctx, l) {
+                        for g in &geom.glyphs {
+                            if let Some(b) = effectcraft_path::bounds(&[g.path()]) {
+                                let pad = g.stroke_width * 0.5 + g.bold;
+                                let rect = [b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad];
+                                box4 = Some(match box4 {
+                                    Some(a) => [a[0].min(rect[0]), a[1].min(rect[1]), a[2].max(rect[2]), a[3].max(rect[3])],
+                                    None => rect,
+                                });
+                            }
+                        }
+                    }
+                    box4.map(|b| [b[1], b[0], b[2] - b[0], b[3] - b[1]]).unwrap_or([0.0; 4])
+                } else {
+                    let paths: Vec<_> = effectcraft_render::text::glyph_paths(&ctx, l).into_iter().map(|(p, _)| p).collect();
+                    effectcraft_path::bounds(&paths).map(|b| [b.y0, b.x0, b.width(), b.height()]).unwrap_or([0.0; 4])
+                }
+            }
+            LayerSource::Shape => {
+                let contents = l.props.sub("contents")?;
+                effectcraft_render::shapes::source_rect_bounds(&ctx, l, contents)
+            }
+            _ => {
+                let (w, h) = ctx.source_size(l);
+                [0.0, 0.0, w as f64, h as f64]
+            }
+        };
+        Some(Resp::nums(r))
     }
 
     fn try_resolve(&self, req: &Req) -> Option<Resp> {
@@ -508,13 +571,7 @@ impl<'a> Resolver<'a> {
                     Resp::Str(p.match_id.clone()),
                 ])
             }
-            Req::Value { comp, layer, path, t, pre } => {
-                let (l, p) = self.prop(*comp, *layer, path)?;
-                let t = f64::from_bits(*t);
-                let ctx = self.ctx_at(*comp, t)?;
-                let v = if *pre { ctx.effective_property(l, p).value_at(l.layer_time(Tick::from_seconds_f64(t))) } else { ctx.value(l, p) };
-                value_resp(&v, prop_dims(l, p))
-            }
+            Req::Value { comp, layer, path, t, pre } => return self.resolve_value(*comp, *layer, path, *t, *pre),
             Req::Doc { comp, layer, path, t, pre } | Req::DocLayout { comp, layer, path, t, pre } => {
                 let (l, p) = self.prop(*comp, *layer, path)?;
                 let t = f64::from_bits(*t);
@@ -541,31 +598,7 @@ impl<'a> Resolver<'a> {
                 let ctx = self.ctx_at(*comp, f64::from_bits(*t))?;
                 Resp::Num(ctx.source_time(l).seconds())
             }
-            Req::SourceRect { comp, layer, t, extents: _ } => {
-                let l = self.layer(*comp, *layer)?;
-                let ctx = self.ctx_at(*comp, f64::from_bits(*t))?;
-                let r = match &l.source {
-                    LayerSource::Text => {
-                        let paths: Vec<_> = effectcraft_render::text::glyph_paths(&ctx, l).into_iter().map(|(p, _)| p).collect();
-                        effectcraft_path::bounds(&paths).map(|b| [b.y0, b.x0, b.width(), b.height()]).unwrap_or([0.0; 4])
-                    }
-                    LayerSource::Shape => {
-                        let contents = l.props.sub("contents")?;
-                        let buf = effectcraft_render::shapes::render(&ctx, l, contents, 1.0);
-                        if buf.img.width <= 4 {
-                            [0.0; 4]
-                        } else {
-                            // `render` pads its buffer by 2 px on each side.
-                            [2.0 - buf.offset[1], 2.0 - buf.offset[0], buf.img.width as f64 - 4.0, buf.img.height as f64 - 4.0]
-                        }
-                    }
-                    _ => {
-                        let (w, h) = ctx.source_size(l);
-                        [0.0, 0.0, w as f64, h as f64]
-                    }
-                };
-                Resp::nums(r)
-            }
+            Req::SourceRect { comp, layer, t, extents } => return self.resolve_source_rect(*comp, *layer, *t, *extents),
             Req::Footage { name } => {
                 let it = project.items.values().find(|i| &i.name == name && matches!(i.kind, ItemKind::Footage(_)))?;
                 let ItemKind::Footage(f) = &it.kind else { return None };

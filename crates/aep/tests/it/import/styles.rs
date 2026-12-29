@@ -213,6 +213,31 @@ fn a_style_in_switch_state_3_arrives_on() {
 }
 
 #[test]
+fn a_style_in_switch_state_3_without_records_is_not_applied() {
+    // AE 26.0 writes switch state 3 with an empty group (only ADBE Group End) for an unapplied
+    // style, reporting enabled=false / canSetEnabled=false / active=false. It must not invent a
+    // default-red Color Overlay.
+    let mut bytes = fixture!("966-style-drop-shadow-opacity50-distance20.aep");
+    let (mut patched, mut at) = (0, 0);
+    let name = b"solidFill/enabled";
+    while let Some(i) = bytes[at..].windows(name.len()).position(|w| w == name).map(|i| at + i) {
+        let t = i + bytes[i..].windows(4).position(|w| w == b"tdsb").expect("tdsb");
+        if u32::from_be_bytes(bytes[t + 8..t + 12].try_into().unwrap()) == 2 {
+            bytes[t + 8..t + 12].copy_from_slice(&3u32.to_be_bytes());
+            patched += 1;
+        }
+        at = t + 12;
+    }
+    assert!(patched >= 1, "an unused Color Overlay switch group");
+    let mut p = Project::default();
+    let none = |_: &str| false;
+    let opts = effectcraft_aep::import::ImportOptions { allow_losses: true, ..effectcraft_aep::import::ImportOptions::new(&none) };
+    let r = effectcraft_aep::import::import(&mut p, &bytes, &opts).expect("import");
+    let (_, c) = comp(&p, &r, "C");
+    assert!(b(c).props.sub(GROUP).and_then(|g| g.sub("colorOverlay")).is_none(), "empty state-3 Color Overlay must not be applied");
+}
+
+#[test]
 fn a_style_in_an_undocumented_switch_state_is_reported() {
     // #4601 review: only states 0, 1, 2 and 3 are documented. Any other state stays a loss
     // instead of guessing from its bits whether the style is drawn.

@@ -29,8 +29,14 @@ const STACK_LIMIT: &str = "maximum stack size";
 pub struct Frame {
     pub memo: HashMap<Req, Resp>,
     pub misses: Vec<Req>,
+    /// Requests actually read by `native_host` during this evaluation (for input-verified caching).
+    pub accessed: Vec<Req>,
+    /// True if a non-pure or pixel-sampling native was called during this evaluation.
+    pub uncacheable: bool,
     /// What this frame evaluates: an evaluation that needs itself is a cycle.
     pub owner: Option<Owner>,
+    /// Whether this frame may read/populate [`FRAME_REQS`] (no collapsed overrides or read log).
+    pub use_frame_reqs: bool,
 }
 
 /// One expression evaluation: the property (comp, layer, uid), the comp time and the text.
@@ -49,6 +55,8 @@ thread_local! {
     static RUNTIME: RefCell<Option<ManuallyDrop<Result<Runtime, String>>>> = const { RefCell::new(None) };
     /// Evaluation stack (nested when one expression reads another's value).
     pub static FRAMES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
+    /// Optional per-frame cache of resolved host requests shared across expressions in one frame.
+    pub static FRAME_REQS: RefCell<Option<HashMap<Req, Resp>>> = const { RefCell::new(None) };
     /// Script runs since the outermost evaluation on this thread began (nested ones included).
     pub static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Evaluations begun on this thread, to number them (`Begin::evaluation`).
@@ -210,13 +218,23 @@ fn native_host(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsV
     let found = FRAMES.with(|f| {
         let mut f = f.borrow_mut();
         let frame = f.last_mut()?;
-        match frame.memo.get(&req) {
-            Some(r) => Some(r.clone()),
-            None => {
-                frame.misses.push(req);
-                None
-            }
+        if matches!(req, Req::Sample { .. }) {
+            frame.uncacheable = true;
+        } else if frame.accessed.len() < 64 && !frame.accessed.contains(&req) {
+            frame.accessed.push(req.clone());
         }
+        if let Some(r) = frame.memo.get(&req) {
+            return Some(r.clone());
+        }
+        if frame.use_frame_reqs
+            && !matches!(req, Req::Sample { .. })
+            && let Some(r) = FRAME_REQS.with(|c| c.borrow().as_ref().and_then(|m| m.get(&req).cloned()))
+        {
+            frame.memo.insert(req, r.clone());
+            return Some(r);
+        }
+        frame.misses.push(req);
+        None
     });
     match found {
         Some(r) => Ok(to_js(&r, ctx)),
@@ -226,6 +244,11 @@ fn native_host(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsV
 
 /// `__wig(layerIndex, uid, dims, freq, amp, octaves, ampMult, t)`.
 fn native_wiggle(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    FRAMES.with(|f| {
+        if let Some(fr) = f.borrow_mut().last_mut() {
+            fr.uncacheable = true;
+        }
+    });
     let mut a = [0.0; 8];
     for (i, x) in a.iter_mut().enumerate() {
         *x = num(args, i, ctx)?;
@@ -239,11 +262,21 @@ fn native_wiggle(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<J
 
 /// `__noise(x, y, z)`.
 fn native_noise(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    FRAMES.with(|f| {
+        if let Some(fr) = f.borrow_mut().last_mut() {
+            fr.uncacheable = true;
+        }
+    });
     Ok(JsValue::from(noise::noise3(num(args, 0, ctx)?, num(args, 1, ctx)?, num(args, 2, ctx)?)))
 }
 
 /// `__rnd(layerIndex, uid, userSeed, timeless, time, counter)`.
 fn native_random(_: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    FRAMES.with(|f| {
+        if let Some(fr) = f.borrow_mut().last_mut() {
+            fr.uncacheable = true;
+        }
+    });
     let timeless = arg(args, 3).to_boolean();
     let t = if timeless { 0.0 } else { num(args, 4, ctx)? };
     let parts = [num(args, 0, ctx)?.to_bits(), num(args, 1, ctx)?.to_bits(), num(args, 2, ctx)?.to_bits(), t.to_bits(), num(args, 5, ctx)?.to_bits()];

@@ -341,9 +341,18 @@ pub(crate) fn plan_effects(layer: &Layer, size: (u32, u32), cp: &CompPlan, comp_
         let mut layers = Vec::new();
         for pm in spec.params {
             let Some(prop) = g.prop(pm.target) else { continue };
-            let Ok(index) = u16::try_from(pm.index) else {
-                col.lose(LossCategory::Effects, format!("{here}: parameter '{}' has an index beyond the format's range", prop.name));
-                continue;
+            let (index, def) = if matches!(spec.match_name, "CC Ball Action" | "ADBE Unsharp Mask2") {
+                let want = format!("{}-{:04}", spec.match_name, pm.index);
+                match pdefs.iter().find(|(_, d)| d.record == want) {
+                    Some((&pos, d)) => (pos, Some(d)),
+                    None => (0, None),
+                }
+            } else {
+                let Ok(index) = u16::try_from(pm.index) else {
+                    col.lose(LossCategory::Effects, format!("{here}: parameter '{}' has an index beyond the format's range", prop.name));
+                    continue;
+                };
+                (index, pdefs.get(&index))
             };
             if let Conv::LayerRef { own } = pm.conv {
                 if let Some(pick) = plan_layer_param(layer, g, pm.target, own, prop, &here, col) {
@@ -351,7 +360,7 @@ pub(crate) fn plan_effects(layer: &Layer, size: (u32, u32), cp: &CompPlan, comp_
                 }
                 continue;
             }
-            let (Some(kind), Some(def)) = (PKind::of(pm.kind), pdefs.get(&index)) else {
+            let (Some(kind), Some(def)) = (PKind::of(pm.kind), def) else {
                 col.lose(LossCategory::Effects, format!("{here}: parameter '{}' has no prototype definition", prop.name));
                 continue;
             };

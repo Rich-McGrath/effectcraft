@@ -706,6 +706,61 @@ pub(crate) static FX_DEFS: &[FxDef] = &[
         p(4, 11, &[], None, None, None, 0x00000000),
         p(BUILT_IN, 9, &[], None, None, None, 0x00000000),
     ]),
+    fx("ADBE Radial Shadow", "Radial Shadow", &[
+        p(0, 0, &[], None, None, None, 0x00000000),
+        p(1, 5, &[255.0, 0.0, 0.0, 0.0], None, None, None, 0x00000000),
+        p(2, 2, &[0.5], Some((0.0, 1.0)), Some(1.0), Some(0.0), 0x00010001),
+        p(3, 6, &[0.25, 0.25], None, None, None, 0x00000000),
+        p(4, 2, &[10.0], Some((0.0, 50.0)), Some(100.0), Some(0.0), 0x00010000),
+        p(5, 2, &[0.0], Some((0.0, 50.0)), Some(100.0), Some(0.0), 0x00010000),
+        p(6, 7, &[1.0], None, None, None, 0x00000002),
+        p(7, 2, &[1.0], Some((0.0, 1.0)), Some(2.0), Some(0.0), 0x00010001),
+        p(8, 4, &[0.0], None, None, None, 0x00000000),
+        p(9, 4, &[0.0], None, None, None, 0x00000000),
+        p(BUILT_IN, 9, &[], None, None, None, 0x00000000),
+    ]),
+    fx("ADBE Lens Flare", "Lens Flare", &[
+        p(0, 0, &[], None, None, None, 0x00000000),
+        p(1, 6, &[0.4, 0.4], None, None, None, 0x00000000),
+        p(2, 10, &[100.0], Some((0.0, 300.0)), Some(300.0), Some(0.0), 0x00000001),
+        p(4, 7, &[1.0], None, None, None, 0x00000003),
+        p(3, 2, &[0.0], Some((0.0, 100.0)), Some(100.0), Some(0.0), 0x00000001),
+        p(BUILT_IN, 9, &[], None, None, None, 0x00000000),
+    ]),
+    fx("CC RepeTile", "CC RepeTile", &[
+        p(0, 0, &[], None, None, None, 0x00000000),
+        p(1, 1, &[0.0], Some((0.0, 400.0)), Some(20000.0), Some(0.0), 0x00000000),
+        p(2, 1, &[0.0], Some((0.0, 400.0)), Some(20000.0), Some(0.0), 0x00000000),
+        p(3, 1, &[0.0], Some((0.0, 400.0)), Some(20000.0), Some(0.0), 0x00000000),
+        p(4, 1, &[0.0], Some((0.0, 400.0)), Some(20000.0), Some(0.0), 0x00000000),
+        p(5, 7, &[1.0], None, None, None, 0x00000011),
+        p(6, 2, &[0.0], Some((0.0, 1.0)), Some(1.0), Some(0.0), 0x00010001),
+        p(BUILT_IN, 9, &[], None, None, None, 0x00000000),
+    ]),
+    fx("ADBE Unsharp Mask2", "Unsharp Mask", &[
+        p(0, 0, &[], None, None, None, 0x00000000),
+        p(4, 4, &[0.0], None, None, None, 0x00000000),
+        p(1, 2, &[50.0], Some((0.0, 100.0)), Some(500.0), Some(-500.0), 0x00010000),
+        p(2, 2, &[1.0], Some((0.1, 100.0)), Some(500.0), Some(0.1), 0x00030000),
+        p(3, 2, &[0.0], Some((0.0, 1.0)), Some(1.0), Some(0.0), 0x00020002),
+        p(BUILT_IN, 9, &[], None, None, None, 0x00000000),
+    ]),
+    fx("CC Ball Action", "CC Ball Action", &[
+        p(0, 0, &[], None, None, None, 0x00000000),
+        p(1, 2, &[0.0], Some((0.0, 100.0)), Some(1024.0), Some(-1024.0), 0x00010000),
+        p(2, 7, &[1.0], None, None, None, 0x00000009),
+        p(3, 3, &[0.0], None, None, None, 0x00000000),
+        p(4, 7, &[1.0], None, None, None, 0x0000000d),
+        p(5, 3, &[0.0], None, None, None, 0x00000000),
+        p(6, 1, &[5.0], Some((1.0, 10.0)), Some(50.0), Some(0.0), 0x00000000),
+        p(7, 2, &[100.0], Some((0.0, 400.0)), Some(2000.0), Some(0.0), 0x00010000),
+        p(8, 3, &[0.0], None, None, None, 0x00000000),
+        p(9, 7, &[2.0], None, None, None, 0x00000003),
+        p(10, 2, &[-75.0], Some((-100.0, 100.0)), Some(100.0), Some(-100.0), 0x00010000),
+        p(11, 2, &[0.0], Some((0.0, 100.0)), Some(1024.0), Some(-1024.0), 0x00010000),
+        p(12, 7, &[4.0], None, None, None, 0x00000009),
+        p(BUILT_IN, 9, &[], None, None, None, 0x00000000),
+    ]),
 ];
 
 #[cfg(test)]
@@ -762,7 +817,12 @@ mod tests {
                 };
                 // Other controls take any number.
                 let ParamUi::Slider { min, max, .. } = &ps.ui else { continue };
-                let Some(def) = fx.params.get(pm.index) else {
+                let def = if matches!(fx.match_name, "CC Ball Action" | "ADBE Unsharp Mask2") {
+                    fx.params.iter().find(|d| usize::from(d.id) == pm.index)
+                } else {
+                    fx.params.get(pm.index)
+                };
+                let Some(def) = def else {
                     problems.push(format!("{at}: no recorded definition at parT {}", pm.index));
                     continue;
                 };

@@ -47,6 +47,7 @@ const PROPS: &[(&str, &str, &str, Kind)] = &[
     ("ADBE Text Character Replace", "characterValue", "characterValue", Kind::Number),
     ("ADBE Text Character Offset", "characterOffset", "characterOffset", Kind::Number),
     ("ADBE Text Character Range", "characterOffset", "characterRange", Kind::EffectPopup(2)),
+    ("ADBE Text Character Change Type", "characterOffset", "characterAlignment", Kind::EffectPopup(4)),
 ];
 
 /// Range selector properties: stored match name, property id, conversion. `Index …` replace the
@@ -137,7 +138,7 @@ fn animator(g: &AepGroup<'_, '_>, index: usize, cx: &mut Cx<'_, '_>) -> Option<P
             match PROPS.iter().find(|(m, ..)| *m == e.match_name) {
                 Some((_, kind, ..)) if !kinds.contains(kind) => kinds.push(kind),
                 Some(_) => {}
-                None if e.match_name == "ADBE Text Track Type" || e.match_name == "ADBE Text Character Change Type" => {}
+                None if e.match_name == "ADBE Text Track Type" => {}
                 None => cx.col.lose(LossCategory::TextLayers, format!("{here}: property {} not imported", e.match_name)),
             }
         }
@@ -160,13 +161,6 @@ fn animator(g: &AepGroup<'_, '_>, index: usize, cx: &mut Cx<'_, '_>) -> Option<P
             && (t.is_animated() || t.static_value().and_then(|v| v.first().copied()).is_some_and(|v| v != 1.0))
         {
             cx.col.lose(LossCategory::TextLayers, format!("{here}: Tracking Type is not imported, Before & After used"));
-        }
-        // Character Alignment: only the value After Effects adds with Character Offset (1, 728) is
-        // sampled; it stays EffectCraft's default.
-        if let Some(PropNode::Property(t)) = p.get("ADBE Text Character Change Type")
-            && (t.is_animated() || t.static_value().and_then(|v| v.first().copied()).is_some_and(|v| v != 1.0))
-        {
-            cx.col.lose(LossCategory::TextLayers, format!("{here}: Character Alignment is not imported, the default used"));
         }
     }
     // The selectors replace the default one.

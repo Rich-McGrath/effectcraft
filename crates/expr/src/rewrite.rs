@@ -1170,7 +1170,7 @@ fn assignment_end(items: &[Item], i: usize) -> usize {
     let mut j = i;
     while j < items.len() {
         let it = &items[j];
-        if it.is(";") || it.is(",") {
+        if it.is(";") || it.is(",") || it.tok().is_some_and(|t| t.is_kw(&["else"])) {
             break;
         }
         if j > i && it.nl() && !items.get(j - 1).is_some_and(|p| p.tok().is_some_and(|t| t.kind == Kind::Punct && !t.is(")") && !t.is("]"))) {
@@ -1188,6 +1188,21 @@ fn rewrite_seq(items: &[Item], stmts: bool) -> String {
     let mut i = 0;
     while i < items.len() {
         let it = &items[i];
+        // Legacy ExtendScript permits single-line `if (cond) expr else expr` without a `;` before
+        // `else`, whereas ES6/boa_engine requires a statement terminator before `else` unless the
+        // `if` body is a `{ ... }` block. Insert `;` before `else`'s leading whitespace so line
+        // numbers stay untouched.
+        if stmts
+            && i > 0
+            && it.tok().is_some_and(|t| t.is_kw(&["else"]))
+            && !items.get(i + 1).is_some_and(|n| n.is(":"))
+            && !matches!(items[i - 1].group(), Some("{"))
+            && !items[i - 1].is(";")
+            && !items[i - 1].is(",")
+            && !items[i - 1].is(":")
+        {
+            out.push(';');
+        }
         if it.tok().is_some_and(|t| t.is_kw(HEADER_KW)) && items.get(i + 1).and_then(Item::group) == Some("(") {
             push_piece(&mut out, raw(it));
             push_piece(&mut out, raw(&items[i + 1]));
@@ -1817,6 +1832,11 @@ mod tests {
         assert_eq!(n(&rewrite("thisComp.layer(\"A\").transform.position[0] + 1")), n("__add(thisComp.layer(\"A\").transform.position[0],  1)"));
         assert_eq!(n(&rewrite("x = a ? b + 1 : c")), n("x = a ? __add(b,  1) : c"));
         assert_eq!(n(&rewrite("if (a) -b; else c")), n("if (a) __neg(b); else c"));
+        assert_eq!(n(&rewrite("if (a == 1) 100 else 0")), n("if (a == 1) 100; else 0"));
+        assert_eq!(n(&rewrite("if (a) { 100 } else 0")), n("if (a) { 100 } else 0"));
+        assert_eq!(n(&rewrite("if (a) x += 1 else x = 2")), n("if (a) x = __add(x, (1)); else x = 2"));
+        assert_eq!(n(&rewrite("if (a) if (b) 1 else 2 else 3")), n("if (a) if (b) 1; else 2; else 3"));
+        assert_eq!(n(&rewrite("var o = { a: 1, else: 2 }")), n("var o = { a: 1, else: 2 }"));
         assert_eq!(n(&rewrite("return -x")), n("return __neg(x)"));
     }
 

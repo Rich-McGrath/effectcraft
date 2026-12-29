@@ -345,11 +345,20 @@ pub(crate) fn import_mapped(p: &EffectParam<'_, '_>, m: &ParamMap, cx: &LayerCtx
             Kind::EffectNumber(scale)
         }
     };
+    let is_dropdown = matches!(&group.kind, effectcraft_project::GroupKind::Effect { effect } if effect == "ec.control.dropdown");
     // Grouped parameters are addressed by path (`master/exposure`).
     let Some(prop) = group.prop_mut(m.target) else {
         col.lose_with(LossCategory::Effects, || format!("{here}: parameter {label} has no counterpart '{}'", m.target));
         return;
     };
+    // Dropdown Menu Control carries user-defined menu labels in `pdnm`; adopt them so arbitrary
+    // template dropdown options map cleanly by name and index.
+    if is_dropdown && !items.is_empty() {
+        let custom: Vec<String> = items.iter().filter(|s| s.trim() != "(-").cloned().collect();
+        if !custom.is_empty() {
+            prop.ui = effectcraft_project::ParamUi::Popup { options: custom };
+        }
+    }
     // For a popup: file item (0-based over all items) -> EffectCraft item, by name.
     let popup_map = match m.conv {
         Conv::Popup { .. } => match popup_mapping(&items, &prop.ui) {

@@ -1786,6 +1786,8 @@ fn source_dimensions_follow_media_replacement() {
         property_overrides: &[],
         media_overrides: &[media],
         reads: None,
+        fonts: None,
+        cancel: None,
     };
     assert_eq!(ctx.value(l, l.props.prop(ROT).unwrap()), Value::Scalar(130.0));
 }
@@ -1992,6 +1994,8 @@ fn text_expression_selector_values() {
             property_overrides: &[],
             media_overrides: &[],
             reads: None,
+            fonts: None,
+            cancel: None,
         };
         let doc = effectcraft_render::text::source_text(&ctx, l).unwrap();
         let lay = effectcraft_text::layout_doc(&doc);
@@ -2409,7 +2413,7 @@ fn a_collapsed_essential_override_is_the_history_an_expression_reads() {
         controls: vec![EgControl {
             id: 1,
             name: "Opacity".into(),
-            kind: EgKind::Property { layer: target_id, prop: opacity_id, links: vec![] },
+            kind: EgKind::Property { comp: None, layer: target_id, prop: opacity_id, links: vec![] },
             as_type: None,
         }],
         ..Default::default()

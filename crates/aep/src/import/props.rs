@@ -72,11 +72,11 @@ impl Kind {
         }
     }
 
-    /// Whether a bezier ease of this kind can be imported. The ease of effect colours is only
-    /// sampled as speed 0 / influence 0 (598, handled in [`import_keys`]); popups and checkboxes
-    /// have no ease.
+    /// Whether a bezier ease of this kind can be imported. Popups and checkboxes have no ease;
+    /// colour keys with `[0, 0, 0, 0]` speed/influence are normalised to linear in [`import_keys`]
+    /// while non-zero Easy Ease preserves its temporal ease curve.
     fn ease_decoded(self) -> bool {
-        !matches!(self, Kind::EffectColor | Kind::EffectPopup(_) | Kind::EffectBool)
+        !matches!(self, Kind::EffectPopup(_) | Kind::EffectBool)
     }
 
     /// The value as the project stores it; `None` when a needed component is missing or not a
@@ -222,6 +222,9 @@ pub(crate) fn import_transform(
         AXES.iter().any(|(name, _)| matches!(group.get(name),Some(PropNode::Property(p)) if p.flags()==Some(1)||p.is_animated()||p.expression().is_some()));
     if separated {
         effectcraft_project::build::position_followers(ids, target);
+        if let Some(pos) = target.get_mut("position") {
+            pos.keys.clear();
+        }
     }
     for (match_name, id) in ROTATIONS.into_iter().chain(AXES.into_iter().filter(|_| separated)) {
         let Some(PropNode::Property(node)) = group.get(match_name) else { continue };
@@ -413,11 +416,13 @@ pub(crate) fn import_keys(node: &AepProp<'_, '_>, kind: Kind, layer_name: &str, 
         key.in_interp = interp(rec.interpolation_in(), col, &what);
         key.out_interp = interp(rec.interpolation_out(), col, &what);
         if let Some(spatial) = rec.spatial() {
-            // The switch is 1 for automatic spatial tangents (EffectCraft computes them) and 0
-            // once the tangents were set by hand.
-            key.spatial_auto = spatial.auto_bezier_flag != 0;
             key.spatial_in = kind.tangent(&spatial.in_tangent);
             key.spatial_out = kind.tangent(&spatial.out_tangent);
+            // AE stores auto_bezier_flag = 1 with zero tangents on linear spatial keys as well as
+            // on auto-Bezier keys (whose non-zero tangents are written into in/out_tangent). Keep
+            // spatial_auto true only when non-zero tangents exist, so linear spatial keys after a
+            // long segment never synthesise an overshooting Catmull-Rom loop.
+            key.spatial_auto = spatial.auto_bezier_flag != 0 && (key.spatial_in != [0.0; 3] || key.spatial_out != [0.0; 3]);
         }
         key.roving = rec.is_roving().unwrap_or(false);
         key.label = rec.label().filter(|l| *l <= 16).unwrap_or(0);

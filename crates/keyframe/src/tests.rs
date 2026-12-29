@@ -82,6 +82,31 @@ fn temporal_ease_matches_live_ae_with_overlapping_influences() {
 }
 
 #[test]
+fn spatial_high_speed_ease_ray_clips_to_unit_progress_like_after_effects() {
+    // Verified against AE 26.0 (Cal6_Bezier): spatial segment of length 39.2748 px over 6.548 s
+    // with out_speed = 209.5714 px/s (35x average speed), out_influence = 33.3333%, in_speed = 0,
+    // in_influence = 9.4810%. AE ray-clips P1 to y = 1 along its tangent slope instead of
+    // overshooting past the end keyframe.
+    let mut a = Keyframe::new(s(1.418), Value::Vec3([485.805433, -407.821633, 0.0]));
+    let mut b = Keyframe::new(s(7.966), Value::Vec3([456.257880, -433.675742, 0.0]));
+    a.in_interp = Interp::Bezier;
+    a.out_interp = Interp::Bezier;
+    b.in_interp = Interp::Bezier;
+    b.out_interp = Interp::Bezier;
+    a.out_ease = vec![Ease { speed: 209.5714, influence: 1.0 / 3.0 }];
+    b.in_ease = vec![Ease { speed: 0.0, influence: 0.09480999 }];
+    for (t, want) in [
+        (2.0, [472.5131, -419.4524]),
+        (3.0, [465.3161, -425.7498]),
+        (4.0, [461.3891, -429.1860]),
+        (5.0, [458.9329, -431.3351]),
+    ] {
+        let got = evaluate(&[a.clone(), b.clone()], s(t), true).unwrap().as_vec3();
+        assert!((got[0] - want[0]).abs() < 0.01 && (got[1] - want[1]).abs() < 0.01, "t={t}: got {got:?} want {want:?}");
+    }
+}
+
+#[test]
 fn maximum_influence_resolves_flat_midpoint_time_curve() {
     for time in [0.5 - 1e-9, 0.5 - 1e-12, 0.5, 0.5 + 1e-12, 0.5 + 1e-9] {
         // At 100%/100%, x = 0.5 + 4*(u - 0.5)^3 exactly.
